@@ -118,5 +118,30 @@ describe('enableMnPreviewMode', () => {
     host.querySelector('span')!.dispatchEvent(click);
     expect(click.defaultPrevented).toBeFalse();
     expect(document.getElementById('mn-preview-edit-style')).toBeNull();
+    expect(document.getElementById('mn-preview-hover-frame')).toBeNull();
+  });
+
+  it('frames the hovered text whole, also inside a parent that clips its overflow', async () => {
+    enableMnPreviewMode(config, lang, [EDITOR]);
+    // A line reveal: the text sits in a box that hides what sticks out (as PBB's headings do).
+    host.innerHTML =
+      '<span style="display:block;overflow:hidden;width:300px;margin:40px">' +
+      '<span style="display:block;height:50px">Bestrating en snoeiwerk</span></span>';
+    const text = host.querySelector('span span') as HTMLElement;
+    send({ type: 'mn-preview-edit-mode', enabled: true });
+    await settle();
+
+    text.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    const frame = document.getElementById('mn-preview-hover-frame')!;
+    const box = text.getBoundingClientRect();
+    // On top of the page, not inside the clipping box, and a few px around the whole text.
+    expect(frame.parentElement).toBe(document.body);
+    expect(getComputedStyle(frame).position).toBe('fixed');
+    expect(getComputedStyle(frame).pointerEvents).toBe('none');
+    expect(frame.style.display).toBe('block');
+    expect(parseFloat(frame.style.left)).toBeCloseTo(box.left - 4, 0);
+    expect(parseFloat(frame.style.top)).toBeCloseTo(box.top - 4, 0);
+    expect(parseFloat(frame.style.width)).toBeCloseTo(box.width + 8, 0);
+    expect(parseFloat(frame.style.height)).toBeCloseTo(box.height + 8, 0);
   });
 });

@@ -28,6 +28,14 @@ export type MnPreviewEvent =
 /** The outline shown on what a click would pick. */
 const HOVER_ATTR = 'data-mn-preview-hover';
 const STYLE_ID = 'mn-preview-edit-style';
+/**
+ * The dashed frame around what a click would pick. A separate element over the page, not an
+ * outline on the element itself: a site's own `overflow: hidden` (line reveals, sliders, cards)
+ * would clip an outline down to one edge.
+ */
+const FRAME_ID = 'mn-preview-hover-frame';
+/** How far the frame stands off the element, in px. */
+const FRAME_GAP = 4;
 /** How far up from the element under the pointer a text is looked for. */
 const MAX_TEXT_DEPTH = 4;
 
@@ -157,32 +165,69 @@ type Selection =
   | { type: 'mn-preview-select'; kind: 'text'; text: string; context: string }
   | { type: 'mn-preview-select'; kind: 'image'; src: string; alt: string };
 
-let editListeners: { over: (e: MouseEvent) => void; click: (e: MouseEvent) => void } | null = null;
+let editListeners: {
+  over: (e: MouseEvent) => void;
+  click: (e: MouseEvent) => void;
+  follow: () => void;
+} | null = null;
 
 /** Switches edit mode on or off; `report` receives every pick. */
 function setEditMode(enabled: boolean, report: (selection: Selection) => void): void {
   if (editListeners) {
     document.removeEventListener('mouseover', editListeners.over, true);
     document.removeEventListener('click', editListeners.click, true);
+    window.removeEventListener('scroll', editListeners.follow, true);
+    window.removeEventListener('resize', editListeners.follow);
     editListeners = null;
   }
   document.querySelectorAll(`[${HOVER_ATTR}]`).forEach(el => el.removeAttribute(HOVER_ATTR));
   document.getElementById(STYLE_ID)?.remove();
+  document.getElementById(FRAME_ID)?.remove();
   if (!enabled) return;
 
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent =
-    `[${HOVER_ATTR}]{outline:2px dashed #0ea5e9 !important;outline-offset:2px !important;cursor:pointer !important}`;
+    `[${HOVER_ATTR}]{cursor:pointer !important}` +
+    `#${FRAME_ID}{position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;` +
+    `border:2px dashed #0ea5e9;border-radius:3px;display:none}`;
   document.head.appendChild(style);
+  const frame = document.createElement('div');
+  frame.id = FRAME_ID;
+  frame.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(frame);
 
   let hovered: Element | null = null;
+  /** Puts the frame around the hovered element, where it is now on the screen. */
+  const place = () => {
+    const rect = hovered?.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) {
+      frame.style.display = 'none';
+      return;
+    }
+    frame.style.display = 'block';
+    frame.style.left = `${rect.left - FRAME_GAP}px`;
+    frame.style.top = `${rect.top - FRAME_GAP}px`;
+    frame.style.width = `${rect.width + 2 * FRAME_GAP}px`;
+    frame.style.height = `${rect.height + 2 * FRAME_GAP}px`;
+  };
+  let pending = false;
+  /** Scrolling or resizing moves the element: the frame follows, once per frame. */
+  const follow = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      place();
+    });
+  };
   const over = (e: MouseEvent) => {
     const target = pickTarget(e.target);
     if (target === hovered) return;
     hovered?.removeAttribute(HOVER_ATTR);
     hovered = target;
     hovered?.setAttribute(HOVER_ATTR, '');
+    place();
   };
   const click = (e: MouseEvent) => {
     const selection = describe(e);
@@ -194,7 +239,9 @@ function setEditMode(enabled: boolean, report: (selection: Selection) => void): 
   };
   document.addEventListener('mouseover', over, true);
   document.addEventListener('click', click, true);
-  editListeners = { over, click };
+  window.addEventListener('scroll', follow, true);
+  window.addEventListener('resize', follow);
+  editListeners = { over, click, follow };
 }
 
 /** The element a click at `target` would pick: an image, or the nearest element with text of its own. */
