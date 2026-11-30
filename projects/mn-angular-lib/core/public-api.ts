@@ -11,5 +11,6 @@ export * from './src/shared/crud';
 export * from './src/shared/http';
 export * from './src/shared/types';
 export * from './src/shared/icons';
+export * from './src/shared/contact-form';
 export * from './src/language';
 export * from './src/preview';

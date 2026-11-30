@@ -13,6 +13,8 @@ export type MnConfigSettings = {
   editorLabels?: Record<string, string>;
   /** How the editor shows the config: names, lists and developer-only fields. */
   editor?: MnEditorDescription;
+  /** Where the site's contact form sends to (MnWebManager): see `sendMnContactForm`. */
+  contactForm?: { endpoint: string };
 }
 
 /**
