@@ -27,6 +27,8 @@ export type MnEditorDescription = {
   collections?: Record<string, MnEditorCollection>;
   /** Field names only a developer changes, wherever they are. */
   hidden?: string[];
+  /** The editor's page switcher, path → name, for a site whose menu is not in the config. */
+  pages?: Record<string, string>;
 }
 
 export type MnEditorCollection = {
