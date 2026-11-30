@@ -98,6 +98,46 @@ export class MyInputFieldComponent implements OnInit {
 
 ---
 
+## Content for MnWebManager
+
+Sites whose owner edits them in MnWebManager keep all their content in `mn-config.json5` and the
+translation files, and follow one shape, so the editor shows it well without help:
+
+- **Lists live under `items`**: `defaults.my-projects.items: [ … ]`, one object per item. Name an
+  item with a `title` (or `name`, `label`, `question`) field.
+- **Photos are `{ src, alt, width, height }`**: `src` a path in `public/` or an address the
+  editor's upload gives (`…-1600.webp`, also at 480, 800 and 1200), `width` and `height` the photo's
+  own size. The editor shows such an object as one photo field and fills in the size on upload.
+  Avoid separate `imageUrl` and `imageAlt` fields.
+- **Texts in one place per kind**: a text that appears once (a heading, a button) goes in the
+  translation file, used with `mnTranslate` or `{ $translate: 'key' }`; texts inside list items may
+  be plain strings in the config, so a copied item carries its own.
+- **Ids are for the code**: `slug`, `id` and fields that point to another item (`example: 'serre'`)
+  are developer fields. Make a page work for a slug added later (a `:slug` route with `canMatch`
+  over the config) rather than one route per item in code.
+- **Describe the lists for the editor** in `settings.editor` (`MnEditorDescription`): their names,
+  the field with an item's title and photo, field names, and what only a developer changes.
+
+```json5
+settings: {
+  previewOrigins: ['https://mnwebmanager.mn-platform.nl'],
+  editor: {
+    sections: { 'defaults.my-site': 'Bedrijfsgegevens' },
+    collections: {
+      'defaults.my-projects.items': {
+        label: 'Projecten', item: 'Project', page: '/projecten', title: 'title', photo: 'photo',
+        fields: { title: 'Titel', photo: 'Foto' },
+      },
+    },
+    hidden: ['featuredCase'],
+  },
+},
+```
+
+MnWebManager's `docs/editor-descriptions.md` describes every option.
+
+---
+
 ## Internationalization (i18n)
 
 ### Translation Files
