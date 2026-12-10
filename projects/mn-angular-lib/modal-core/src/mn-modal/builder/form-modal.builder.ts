@@ -29,7 +29,7 @@ export class FormModalBuilder<TModel = unknown, TResult = TModel> extends BaseMo
   }
 
   /**
-   * Override to also accept table field configs with a concrete TRow (BehaviorSubject is invariant,
+   * Override to also accept table field configs with a concrete TRow (its function-typed fields make it invariant,
    * so TableDataSource<TeamMember> is not assignable to TableDataSource<unknown>).
    */
   override field(field: FormFieldConfig<TModel>): this;

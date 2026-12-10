@@ -1,9 +1,8 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { ColumnDefinition, ColumnSortType, MN_IN_MODAL, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** A member row, wide enough for every slot. */
@@ -53,7 +52,7 @@ describe('MnTable row mode (below 640px)', () => {
    */
   function dataSource(extra: Partial<TableDataSource<Member>> = {}, lanesShownToday = false): TableDataSource<Member> {
     return {
-      dataRows: new BehaviorSubject<Member[]>(MEMBERS),
+      rows: signal<Member[]>(MEMBERS),
       getID: (m) => m.id,
       columns: [
         { key: 'name', header: 'Name', cell: (m) => m.name, sortType: ColumnSortType.ALPHABETICAL },
@@ -226,7 +225,7 @@ describe('MnTable row mode (below 640px)', () => {
 
     it('leaves an empty or dash value off the row', () => {
       const source = dataSource({}, true);
-      source.dataRows = new BehaviorSubject<Member[]>([{ ...MEMBERS[0], lanes: '-' }, MEMBERS[1]]);
+      source.rows = signal<Member[]>([{ ...MEMBERS[0], lanes: '-' }, MEMBERS[1]]);
       render(source);
       expect(rows()[0].textContent).not.toContain('- ');
       expect(rows()[0].querySelectorAll('.truncate').length).toBeLessThan(rows()[1].querySelectorAll('.truncate').length);
@@ -250,7 +249,7 @@ describe('MnTable row mode (below 640px)', () => {
 
     it('hides search, the filter button and the pagination over a one-row list', () => {
       const source = dataSource({ paginationMode: 'client-side-pagination', pageSize: 10, canSearch: true });
-      source.dataRows = new BehaviorSubject<Member[]>([MEMBERS[0]]);
+      source.rows = signal<Member[]>([MEMBERS[0]]);
       render(source);
       expect(fixture.nativeElement.querySelector('#mn-table-search')).toBeNull();
       expect(fixture.nativeElement.querySelector('button[aria-controls="mn-table-filters-panel"]')).toBeNull();

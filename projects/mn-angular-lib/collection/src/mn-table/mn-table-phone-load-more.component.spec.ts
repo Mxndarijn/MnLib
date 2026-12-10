@@ -1,8 +1,7 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { ColumnSortType, MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** A member row. */
@@ -83,7 +82,7 @@ describe('MnTable phone "Load more" (below 640px)', () => {
    */
   function clientSource(count: number): TableDataSource<Member> {
     return {
-      dataRows: new BehaviorSubject<Member[]>(members(count)),
+      rows: signal<Member[]>(members(count)),
       getID: (m) => m.id,
       columns: [{ key: 'name', header: 'Name', cell: (m) => m.name, sortType: ColumnSortType.ALPHABETICAL }],
       emptyMessage: 'None',
@@ -102,14 +101,15 @@ describe('MnTable phone "Load more" (below 640px)', () => {
    */
   function serverSource(total: number, sizes: number[] | null, extra: Partial<TableDataSource<Member>> = {}): TableDataSource<Member> {
     return {
-      dataRows: new BehaviorSubject<Member[]>(members(Math.min(10, total))),
+      rows: signal<Member[]>(members(Math.min(10, total))),
+      state: signal(MnCollectionState.RETRIEVED),
       getID: (m) => m.id,
       columns: [{ key: 'name', header: 'Name', cell: (m) => m.name }],
       emptyMessage: 'None',
       canSearch: false,
       paginationMode: 'paginated',
       pageSize: 10,
-      totalItems: total,
+      totalItems: signal<number | undefined>(total),
       onPageChange: () => undefined,
       ...(sizes ? { onPageSizeChange: (size: number) => sizes.push(size) } : {}),
       ...extra,
@@ -167,14 +167,14 @@ describe('MnTable phone "Load more" (below 640px)', () => {
     expect(sizes).toEqual([20]);
 
     // The consumer marks the collection as loading, as loadCollection does.
-    source.state = MnCollectionState.LOADING;
+    (source.state as WritableSignal<MnCollectionState>).set(MnCollectionState.LOADING);
     fixture.detectChanges();
     expect(skeletons().length).toBe(0);
     expect(rows().length).toBe(10);
     expect(loadMore()!.disabled).toBeTrue();
 
-    source.state = MnCollectionState.RETRIEVED;
-    source.dataRows.next(members(20));
+    (source.state as WritableSignal<MnCollectionState>).set(MnCollectionState.RETRIEVED);
+    (source.rows as WritableSignal<Member[]>).set(members(20));
     fixture.detectChanges();
     expect(rows().length).toBe(20);
     expect(loadMore()!.disabled).toBeFalse();
@@ -185,7 +185,7 @@ describe('MnTable phone "Load more" (below 640px)', () => {
     // A consumer whose own first load (25) answers after the table's request for 10.
     const sizes: number[] = [];
     const source = serverSource(61, sizes);
-    source.dataRows.next(members(25));
+    (source.rows as WritableSignal<Member[]>).set(members(25));
     render(source);
     expect(countText()).toBe('25 of 61');
     loadMore()!.click();
@@ -203,7 +203,7 @@ describe('MnTable phone "Load more" (below 640px)', () => {
     const source = serverSource(300, sizes, { maxPageSize: 20 });
     render(source);
     loadMore()!.click();
-    source.dataRows.next(members(20));
+    (source.rows as WritableSignal<Member[]>).set(members(20));
     fixture.detectChanges();
     expect(sizes).toEqual([20]);
     expect(loadMore()).toBeNull();

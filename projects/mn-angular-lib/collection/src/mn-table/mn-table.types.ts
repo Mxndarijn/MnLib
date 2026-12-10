@@ -170,7 +170,8 @@ export type MnColumnMobileSlot = 'leading' | 'title' | 'meta' | 'trailing' | 'sh
 /** Everything about a column that is independent of filtering. */
 export type ColumnBase<T> = {
   key: string;
-  header: string | TemplateRef<unknown>;
+  /** Literal header text, or a template. Usually omitted in favour of {@link headerKey}. */
+  header?: string | TemplateRef<unknown>;
   /** Translation key for the column header. When set, mn-table resolves it via MnLanguageService and keeps it updated on locale change. */
   headerKey?: string;
   /**
@@ -200,6 +201,7 @@ export type ColumnBase<T> = {
   actionsInline?: 'icon' | 'label' | 'both';
   /** Alternative cell renderer shown below the given breakpoint. When set, `cell` is hidden below this breakpoint and `cellSm` is shown instead. */
   cellSm?: { below: 'sm' | 'md' | 'lg'; cell: ((row: T) => string) | TemplateRef<unknown> };
+  /** How the column sorts. Omitted (or {@link ColumnSortType.NONE}), it does not. */
   sortType?: ColumnSortType;
   getRawValueToSort?: (row: T) => unknown;
   width?: string;
@@ -369,3 +371,32 @@ export type MnTableFilterLabels = {
 
 /** @deprecated Use {@link MnCollectionLabels}. */
 export type TableLabels = MnCollectionLabels;
+
+/**
+ * An actions column: per-row command buttons, headed by the `common.actions` translation key and
+ * left-aligned, which is what nearly every table wants. Anything in `options` overrides those
+ * defaults (`headerKey`, `align`, `actionsInline`, `width`, …).
+ *
+ * ```ts
+ * columns: [
+ *   { key: 'name', headerKey: 'members.name', cell: (r) => r.name },
+ *   actionsColumn([{ labelKey: 'common.edit', icon: ICONS.Pencil, run: (r) => this.edit(r) }],
+ *                 { actionsInline: 'icon' }),
+ * ]
+ * ```
+ * @param actions The row actions.
+ * @param options Column settings that override the defaults.
+ * @returns The column definition.
+ */
+export function actionsColumn<T>(
+  actions: MnTableRowAction<T>[],
+  options: Partial<Omit<ColumnBase<T>, 'actions'>> = {},
+): ColumnDefinition<T> {
+  return {
+    key: 'actions',
+    headerKey: 'common.actions',
+    align: 'left',
+    ...options,
+    actions,
+  } as ColumnDefinition<T>;
+}

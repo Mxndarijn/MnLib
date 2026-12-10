@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import {NgTemplateOutlet} from '@angular/common';
 import {FormsModule} from '@angular/forms';
-import {LucideDynamicIcon} from '@lucide/angular';
+import {MnCollectionEmptyView} from '../mn-collection/mn-collection-empty.component';
 import {GridDataSource} from './mn-grid.types';
 import {MnSkeleton, MnSkeletonProps} from 'mn-angular-lib/button';
 import {MnInputField} from 'mn-angular-lib/forms';
@@ -83,7 +83,7 @@ function gridColClass(breakpoint: GridBreakpoint, columns: number): string {
 @Component({
   selector: 'mn-grid',
   standalone: true,
-  imports: [NgTemplateOutlet, FormsModule, MnSkeleton, MnInputField, MnCollectionPagination, LucideDynamicIcon],
+  imports: [NgTemplateOutlet, FormsModule, MnSkeleton, MnInputField, MnCollectionPagination, MnCollectionEmptyView],
   templateUrl: './mn-grid.component.html',
   host: {class: 'block'},
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -189,7 +189,7 @@ export class MnGrid<T = unknown> extends MnCollectionBase<T, GridDataSource<T>> 
   // ── Filtering ──
 
   protected applyFilter(searchForItems: boolean): void {
-    let items = this.applySearchFilter(this.dataSource.dataRows.value ?? []);
+    let items = this.applySearchFilter(this.sourceRows);
 
     // Preview cap: show only the first `maxItems` cards (pager stays hidden).
     const maxItems = this.dataSource.layout?.maxItems;

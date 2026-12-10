@@ -31,7 +31,7 @@
         [class.overflow-y-auto]="selectionSummaryExpanded"
         class="flex flex-wrap gap-1.5 list-none m-0 p-0"
       >
-        @for (row of visibleSelectionRows; track dataSource.getID(row)) {
+        @for (row of visibleSelectionRows; track rowId(row)) {
           <li
             class="inline-flex items-center gap-1 rounded-full bg-base-100 border border-base-300 pl-2.5 pr-1 py-0.5 text-xs text-base-content max-w-full">
             <span [attr.title]="selectionLabelFor(row)" class="truncate">{{ selectionLabelFor(row) }}</span>
@@ -867,14 +867,7 @@
   @if (dataSource.emptyTemplate) {
     <ng-container [ngTemplateOutlet]="dataSource.emptyTemplate"></ng-container>
   } @else {
-    <!-- The same look as a section's empty state, so a page with both reads as one:
-         a faint icon over a medium line in the consumer's muted text colour. -->
-    <div class="flex flex-col items-center gap-3 py-16 text-(--color-base-content-muted,color-mix(in_oklab,var(--color-base-content)_65%,transparent))">
-      @if (dataSource.emptyIcon !== null) {
-        <svg [lucideIcon]="dataSource.emptyIcon ?? defaultEmptyIcon" [size]="26" class="opacity-30"></svg>
-      }
-      <p class="text-base font-medium">{{ dataSource.emptyMessage }}</p>
-    </div>
+    <mn-collection-empty [state]="emptyState"></mn-collection-empty>
   }
 </ng-template>
 

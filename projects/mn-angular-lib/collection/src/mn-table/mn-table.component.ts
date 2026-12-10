@@ -43,6 +43,7 @@ import {FormsModule} from '@angular/forms';
 import {MnCollectionPagination, MnSelectableCollectionBase} from '../mn-collection';
 import {MnButton} from 'mn-angular-lib/button';
 import {MnBottomSheet} from 'mn-angular-lib/bottom-sheet';
+import {MnCollectionEmptyView} from '../mn-collection/mn-collection-empty.component';
 import { LucideDynamicIcon } from '@lucide/angular';
 import * as lucide from 'lucide';
 import { lucideIcons, MN_IN_BOTTOM_SHEET, MN_IN_MODAL } from 'mn-angular-lib/core';
@@ -67,7 +68,7 @@ export type MnTableRowTap = 'select' | 'click' | 'detail' | 'none';
 @Component({
   selector: 'mn-table',
   standalone: true,
-  imports: [NgClass, NgTemplateOutlet, MnCheckbox, MnHiddenBelowDirective, MnShowAboveDirective, MnShowBelowDirective, MnInputField, MnSelect, MnMultiSelect, MnDropdown, MnSkeleton, FormsModule, MnCollectionPagination, MnButton, MnBottomSheet, LucideDynamicIcon],
+  imports: [NgClass, NgTemplateOutlet, MnCheckbox, MnHiddenBelowDirective, MnShowAboveDirective, MnShowBelowDirective, MnInputField, MnSelect, MnMultiSelect, MnDropdown, MnSkeleton, FormsModule, MnCollectionPagination, MnButton, MnBottomSheet, LucideDynamicIcon, MnCollectionEmptyView],
   templateUrl: './mn-table.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Block-level so the host has a definite width for the @container chrome inside it.
@@ -454,6 +455,11 @@ export class MnTable<T = object>
     return this.activeColumnFilters.length;
   }
 
+  /** A column filter narrows the rows as much as a search does. */
+  override get isNarrowed(): boolean {
+    return super.isNarrowed || this.activeFilterCount > 0;
+  }
+
   /**
    * Title of the small-screen sheet and its button: "Filters" when there is something to filter,
    * "Sort by" when the sheet only holds the sort choice — a funnel over a sheet with no filter in
@@ -816,7 +822,7 @@ export class MnTable<T = object>
    * @param column - The filtered column.
    */
   filterLabel(column: ColumnDefinition<T>): string {
-    return typeof column.header === 'string' ? this.headerText(column) : column.key;
+    return this.isTemplateRef(column.header) ? column.key : this.headerText(column) || column.key;
   }
 
   /**
@@ -1036,7 +1042,7 @@ export class MnTable<T = object>
   }
 
   protected applyFilter(searchForItems: boolean): void {
-    let items = this.applySearchFilter(this.dataSource.dataRows.value ?? []);
+    let items = this.applySearchFilter(this.sourceRows);
 
     // Per-column filters. Skipped entirely when the consumer owns filtering: the
     // rows already are the filtered set, and re-filtering them locally would
@@ -1240,7 +1246,7 @@ export class MnTable<T = object>
 
   /** A stable, unique element id for a row's actions dropdown (aria wiring). */
   actionsDropdownId(column: ColumnDefinition<T>, row: T): string {
-    return `mn-table-actions-${column.key}-${this.dataSource.getID(row)}`;
+    return `mn-table-actions-${column.key}-${this.rowId(row)}`;
   }
 
   /** Maps a row's visible actions to mn-dropdown commands, binding the row into each. */

@@ -1,6 +1,6 @@
+import { signal } from '@angular/core';
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {Validators} from '@angular/forms';
-import {BehaviorSubject} from 'rxjs';
 import {HttpClientTestingModule} from '@angular/common/http/testing';
 import {ModalBuilder} from 'mn-angular-lib';
 import {
@@ -36,7 +36,7 @@ function createTestDataSource(rows?: TestRow[]): TableDataSource<TestRow> {
     { id: '3', name: 'Charlie', email: 'charlie@test.com' },
   ];
   return {
-    dataRows: new BehaviorSubject<TestRow[]>(data),
+    rows: signal<TestRow[]>(data),
     columns: [
       { key: 'name', header: 'Name', cell: (r: TestRow) => r.name, sortType: ColumnSortType.ALPHABETICAL },
       { key: 'email', header: 'Email', cell: (r: TestRow) => r.email },
@@ -204,14 +204,14 @@ describe('Feature: Multi-Select Table Field', () => {
 
   /**
    * The rows often arrive after the table initialises (any server fetch). The
-   * initial value must survive that: seeding selection while `dataRows` is still
+   * initial value must survive that: seeding selection while `rows` is still
    * empty must not report "nothing selected" back into the form and wipe it.
    */
   it('keeps the initial value when the rows load after init', async () => {
-    const rows = new BehaviorSubject<TestRow[]>([]);
+    const rows = signal<TestRow[]>([]);
     const dataSource: TableDataSource<TestRow> = {
       ...createTestDataSource(),
-      dataRows: rows,
+      rows: rows,
     };
     setup<ItemsModel>(
       ModalBuilder.form<ItemsModel, ItemsModel>()
@@ -228,7 +228,7 @@ describe('Feature: Multi-Select Table Field', () => {
     );
 
     // Rows land later, exactly as a fetch would deliver them.
-    rows.next([
+    rows.set([
       {id: '1', name: 'Alice', email: 'alice@test.com'},
       {id: '2', name: 'Bob', email: 'bob@test.com'},
       {id: '3', name: 'Charlie', email: 'charlie@test.com'},

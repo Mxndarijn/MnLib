@@ -1,8 +1,7 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row shape used by the row-hover tests. */
@@ -18,14 +17,14 @@ type Row = {
  */
 function makeDataSource(overrides: Partial<TableDataSource<Row>> = {}): TableDataSource<Row> {
   return {
-    dataRows: new BehaviorSubject<Row[]>([
+    rows: signal<Row[]>([
       { id: '1', name: 'Alice' },
       { id: '2', name: 'Bob' },
     ]),
     getID: (row) => row.id,
     columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
     emptyMessage: 'No items',
-    state: MnCollectionState.RETRIEVED,
+    state: signal(MnCollectionState.RETRIEVED),
     canSearch: false,
     ...overrides,
   };

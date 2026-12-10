@@ -2,7 +2,6 @@ import { Component, provideZonelessChangeDetection, signal } from '@angular/core
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { ColumnDefinition, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** A row with one column a phone shows and one only the sheet lists. */
@@ -16,7 +15,7 @@ type Row = { id: string; name: string; notes: string };
 })
 class HostComponent {
   readonly source = signal<TableDataSource<Row>>({
-    dataRows: new BehaviorSubject<Row[]>([
+    rows: signal<Row[]>([
       { id: '1', name: 'Ada Lovelace', notes: 'Keyholder' },
       { id: '2', name: 'Alan Turing', notes: '' },
     ]),

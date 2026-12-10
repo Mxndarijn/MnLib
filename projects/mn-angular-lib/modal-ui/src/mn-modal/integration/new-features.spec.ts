@@ -1,6 +1,6 @@
+import { signal } from '@angular/core';
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 
-import {BehaviorSubject} from 'rxjs';
 import {HttpClientTestingModule} from '@angular/common/http/testing';
 import {ModalBuilder} from 'mn-angular-lib';
 import {
@@ -27,7 +27,7 @@ function createTestDataSource(rows?: TestRow[]): TableDataSource<TestRow> {
     { id: '2', name: 'Bob', email: 'bob@test.com' },
   ];
   return {
-    dataRows: new BehaviorSubject<TestRow[]>(data),
+    rows: signal<TestRow[]>(data),
     columns: [
       { key: 'name', header: 'Name', cell: (r: TestRow) => r.name, sortType: ColumnSortType.ALPHABETICAL },
       { key: 'email', header: 'Email', cell: (r: TestRow) => r.email },

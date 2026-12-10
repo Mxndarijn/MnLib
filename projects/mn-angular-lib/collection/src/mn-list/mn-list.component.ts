@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import {NgClass, NgTemplateOutlet} from '@angular/common';
 import {FormsModule} from '@angular/forms';
-import {LucideDynamicIcon} from '@lucide/angular';
+import {MnCollectionEmptyView} from '../mn-collection/mn-collection-empty.component';
 import {ListDataSource} from './mn-list.types';
 import {MnCheckbox} from 'mn-angular-lib/forms';
 import {MnInputField} from 'mn-angular-lib/forms';
@@ -25,7 +25,7 @@ const DEFAULT_LIST_SKELETON_LINES: Partial<MnSkeletonProps>[] = [
 @Component({
   selector: 'mn-list',
   standalone: true,
-  imports: [NgClass, NgTemplateOutlet, FormsModule, MnCheckbox, MnInputField, MnSkeleton, MnCollectionPagination, LucideDynamicIcon],
+  imports: [NgClass, NgTemplateOutlet, FormsModule, MnCheckbox, MnInputField, MnSkeleton, MnCollectionPagination, MnCollectionEmptyView],
   templateUrl: './mn-list.component.html',
   styleUrl: './mn-list.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -94,7 +94,7 @@ export class MnList<T = unknown>
   // ── Filtering ──
 
   protected applyFilter(searchForItems: boolean): void {
-    this.filteredItems = this.applySearchFilter(this.dataSource.dataRows.value);
+    this.filteredItems = this.applySearchFilter(this.sourceRows);
     this.applyPagination();
 
     if (searchForItems) {

@@ -1,6 +1,5 @@
-import {TemplateRef} from '@angular/core';
+import {Signal, TemplateRef, WritableSignal} from '@angular/core';
 import {LucideIconData} from '@lucide/angular';
-import {BehaviorSubject} from 'rxjs';
 
 // ── Pagination Strategy ──
 export type PaginationStrategy = {
@@ -25,9 +24,7 @@ export type OffsetPaginationStrategy = {
  * renders: skeleton placeholders ({@link LOADING}), the rows or empty state
  * ({@link RETRIEVED}), or an error placeholder ({@link ERROR}).
  *
- * Because the components are zoneless and OnPush, a consumer that flips `state`
- * to `ERROR` (or `RETRIEVED`) must also emit on `dataRows` (e.g. `dataRows.next([])`)
- * so the component runs change detection and re-reads the new state.
+ * The data source hands it over as a `Signal`, so a change repaints the component on its own.
  */
 export enum MnCollectionState {
   /** Data is being (re)loaded; skeleton placeholders are shown. */
@@ -72,34 +69,82 @@ export type MnCollectionLabels = {
 }
 
 /**
+ * A built-in empty state: icon, title, one guiding sentence and an optional action, rendered by
+ * the collection itself so a page needs no `<ng-template>` and no `@ViewChild` for it.
+ *
+ * Keys are translated by the library and follow the locale.
+ */
+export type MnCollectionEmpty = {
+  /** Translation key for the title: what is missing, short, no full stop. */
+  titleKey: string;
+  /** Translation key for the sentence under the title: what will appear here, or what to do. */
+  bodyKey?: string;
+  /** Icon above the title (lucide icon data). Defaults to an inbox; `null` renders none. */
+  icon?: LucideIconData | null;
+  /** One obvious next step, rendered as an outline button under the text. Hidden on a no-match. */
+  action?: MnCollectionEmptyAction;
+  /**
+   * What to show when a search or column filter removed every row. A search miss is not an empty
+   * list, so by default the library swaps in its own "nothing matched" copy
+   * (`mnCollection.noMatchTitle` / `mnCollection.noMatchBody`, English when undefined) with a
+   * search icon. Pass your own keys to change it, or `false` to keep the empty copy.
+   */
+  noMatch?: false | { titleKey: string; bodyKey?: string; icon?: LucideIconData | null };
+};
+
+/** The action button of a {@link MnCollectionEmpty}. */
+export type MnCollectionEmptyAction = {
+  /** Translation key for the button label. */
+  labelKey: string;
+  /** Optional leading icon. */
+  icon?: LucideIconData;
+  /** Invoked when the button is clicked. */
+  run: () => void;
+};
+
+/**
  * Chrome shared by every MnLib collection component (table, list, grid):
  * data, search, pagination, loading/skeleton, empty state and i18n. Component
  * data sources ({@link import('../mn-table').TableDataSource},
  * {@link import('../mn-list').ListDataSource},
  * {@link import('../mn-grid').GridDataSource}) extend this with their own
  * rendering contract (columns / item template / card template).
+ *
+ * The data itself is signals: {@link rows}, {@link state} and {@link totalItems}. The component
+ * reads them and repaints whenever one changes; nothing has to be pushed or marked by hand.
+ * {@link MnCollectionStore} and {@link MnPagedCollection} own those signals for you.
  */
 export type MnCollectionDataSource<T> = {
-  dataRows: BehaviorSubject<T[]>;
-  getID: (row: T) => string;
+  /** The rows. A plain `signal([...])` for static data, or a store's `rows`. */
+  rows: Signal<T[]>;
+  /** Stable id of a row, for tracking and selection. Defaults to `String(row.id)`. */
+  getID?: (row: T) => string;
 
-  emptyMessage: string;
+  /**
+   * The built-in empty state (see {@link MnCollectionEmpty}). Preferred over
+   * {@link emptyMessage} / {@link emptyTemplate}; a template still wins when both are set.
+   */
+  empty?: MnCollectionEmpty;
+  /** Plain message for the default empty state. Defaults to `mnCollection.empty` ("No results"). */
+  emptyMessage?: string;
   /** Translation key for the empty message. When set, the component resolves it via MnLanguageService. */
   emptyMessageKey?: string;
+  /** Fully custom empty state. Wins over {@link empty}. */
   emptyTemplate?: TemplateRef<unknown>;
   /**
    * Icon rendered above {@link emptyMessage} in the default empty state. Pass any
    * lucide icon's static `.icon` data (e.g. `LucideSearchX.icon`). Defaults to an
    * inbox icon when omitted; set to `null` to render the message with no icon.
-   * Ignored when {@link emptyTemplate} is provided.
+   * Ignored when {@link emptyTemplate} or {@link empty} is provided.
    */
   emptyIcon?: LucideIconData | null;
 
   /**
    * Lifecycle state of the data, controlling loading / error / empty rendering.
-   * Defaults to {@link MnCollectionState.RETRIEVED} when not set.
+   * Omitted, the rows are taken as loaded ({@link MnCollectionState.RETRIEVED}): static data.
+   * A {@link MnCollectionStore} starts in LOADING.
    */
-  state?: MnCollectionState;
+  state?: Signal<MnCollectionState>;
   /** Number of placeholder rows rendered while data is loading. Defaults to 5. */
   skeletonRowCount?: number;
 
@@ -160,8 +205,9 @@ export type MnCollectionDataSource<T> = {
   /**
    * Total number of items on the server.
    * When set, pagination and infinite-scroll use this instead of filteredItems.length.
+   * Required (as a signal, its value may start `undefined`) for `paginationMode: 'paginated'`.
    */
-  totalItems?: number;
+  totalItems?: Signal<number | undefined>;
 
   /**
    * Callback invoked when the user navigates to a different page.
@@ -185,7 +231,8 @@ export type MnCollectionDataSource<T> = {
  */
 export type MnSelectableCollectionDataSource<T> = MnCollectionDataSource<T> & {
   selectionMode?: 'none' | 'single' | 'multi';
-  selectedRows?: BehaviorSubject<T[]>;
+  /** Written with the full selection whenever it changes. */
+  selectedRows?: WritableSignal<T[]>;
   /** IDs to pre-select when the component initializes. */
   initialSelectedIds?: string[];
 
@@ -196,7 +243,7 @@ export type MnSelectableCollectionDataSource<T> = MnCollectionDataSource<T> & {
    * selected but not what they are called — which is exactly what
    * {@link selectionSummary} needs to render. Supplying the rows here fills that
    * gap. Unnecessary when every row is client-side: the ids resolve against
-   * `dataRows` on their own.
+   * `rows` on their own.
    */
   initialSelectedRows?: T[];
 

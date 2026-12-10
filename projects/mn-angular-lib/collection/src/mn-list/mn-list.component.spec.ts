@@ -1,4 +1,4 @@
-import { Component, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
+import { Component, TemplateRef, ViewChild, ChangeDetectionStrategy, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BehaviorSubject } from 'rxjs';
 
@@ -48,11 +48,11 @@ describe('MnList toolbar slots', () => {
    */
   function makeDataSource(extra: Partial<ListDataSource<Row>> = {}): ListDataSource<Row> {
     return {
-      dataRows: new BehaviorSubject<Row[]>([{ id: '1', name: 'Alpha' }]),
+      rows: signal<Row[]>([{ id: '1', name: 'Alpha' }]),
       itemTemplate: host.item,
       getID: (row: Row) => row.id,
       emptyMessage: '',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       ...extra,
     } as ListDataSource<Row>;
@@ -183,11 +183,11 @@ describe('MnList select-all label', () => {
    */
   function multiSelectSource(): ListDataSource<Row> {
     return {
-      dataRows: new BehaviorSubject<Row[]>([{ id: '1', name: 'Alpha' }]),
+      rows: signal<Row[]>([{ id: '1', name: 'Alpha' }]),
       itemTemplate: host.item,
       getID: (row: Row) => row.id,
       emptyMessage: '',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       selectionMode: 'multi',
     } as ListDataSource<Row>;
@@ -225,13 +225,13 @@ describe('MnList search auto-enable', () => {
    */
   function makeDataSource(count: number): ListDataSource<Row> {
     return {
-      dataRows: new BehaviorSubject<Row[]>(
+      rows: signal<Row[]>(
         Array.from({ length: count }, (_, i) => ({ id: String(i + 1), name: `Row ${i + 1}` })),
       ),
       itemTemplate: host.item,
       getID: (row: Row) => row.id,
       emptyMessage: '',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       paginationMode: 'none',
       isInSearch: (row: Row, term: string) => row.name.toLowerCase().includes(term),
     } as ListDataSource<Row>;
@@ -290,11 +290,11 @@ describe('MnList (keyboard activation)', () => {
     host = fixture.componentInstance;
     clicked = [];
     host.dataSource = {
-      dataRows: new BehaviorSubject<Row[]>([{ id: '1', name: 'Alpha' }]),
+      rows: signal<Row[]>([{ id: '1', name: 'Alpha' }]),
       itemTemplate: host.item,
       getID: (row: Row) => row.id,
       emptyMessage: '',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       onItemClick: (row: Row) => clicked.push(row),
     } as ListDataSource<Row>;
@@ -323,13 +323,13 @@ describe('MnList (keyboard activation)', () => {
    * text switches to the loading label and back, and marks its body busy while it loads.
    */
   it('announces loading through a status region and marks the body busy (list)', () => {
-    host.dataSource = { ...host.dataSource, state: MnCollectionState.LOADING };
+    host.dataSource = { ...host.dataSource, state: signal(MnCollectionState.LOADING) };
     fixture.detectChanges();
     const status: HTMLElement = fixture.nativeElement.querySelector('[role="status"]');
     expect(status.textContent?.trim()).toBe('Loading');
     expect(fixture.nativeElement.querySelector('[aria-busy="true"]')).not.toBeNull();
 
-    host.dataSource = { ...host.dataSource, state: MnCollectionState.RETRIEVED };
+    host.dataSource = { ...host.dataSource, state: signal(MnCollectionState.RETRIEVED) };
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="status"]').textContent?.trim()).toBe('');
     expect(fixture.nativeElement.querySelector('[aria-busy="true"]')).toBeNull();
@@ -350,11 +350,11 @@ describe('MnList item hover', () => {
    */
   function render(extra: Partial<ListDataSource<Row>> = {}): void {
     host.dataSource = {
-      dataRows: new BehaviorSubject<Row[]>([{ id: '1', name: 'Alpha' }]),
+      rows: signal<Row[]>([{ id: '1', name: 'Alpha' }]),
       itemTemplate: host.item,
       getID: (row: Row) => row.id,
       emptyMessage: '',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       ...extra,
     } as ListDataSource<Row>;

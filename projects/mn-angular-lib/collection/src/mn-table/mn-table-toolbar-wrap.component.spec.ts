@@ -1,9 +1,8 @@
-import { ChangeDetectionStrategy, Component, TemplateRef, ViewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, TemplateRef, ViewChild, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { ColumnSortType, MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row for the toolbar-wrap layout check. */
@@ -49,7 +48,7 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
     const hostCmp = fixture.componentInstance;
     hostCmp.width = width;
     hostCmp.dataSource = {
-      dataRows: new BehaviorSubject<Row[]>([
+      rows: signal<Row[]>([
         { id: '1', name: 'Alpha', status: 'Open' },
         { id: '2', name: 'Beta', status: 'Closed' },
       ]),
@@ -74,7 +73,7 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
         },
       ],
       emptyMessage: 'None',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       paginationMode: 'none',
       canSearch: true,
       filtersLabel: 'Filters',

@@ -52,7 +52,7 @@ import { MnFileInput } from 'mn-angular-lib/forms';
 import { MnSelect, MnSelectOption, MnSelectProps } from 'mn-angular-lib/forms';
 import { MnCustomFieldHostDirective } from './mn-custom-field-host.directive';
 import { MnLanguageService } from 'mn-angular-lib/core';
-import { MnTable, TableDataSource } from 'mn-angular-lib/collection';
+import { mnDefaultRowId, MnTable, TableDataSource } from 'mn-angular-lib/collection';
 import { MnCustomBodyHostComponent } from '../mn-custom-body-host/mn-custom-body-host.component';
 import { LucideDynamicIcon, LucideIconData } from '@lucide/angular';
 import { MN_MODAL_ACTION_ICONS, MODAL_ACTION_ICON_SIZE } from 'mn-angular-lib/modal-core';
@@ -730,7 +730,7 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
   onTableSelectionChange(field: FormFieldConfig<TModel>, selectedRows: unknown[]): void {
     if (field.kind === FieldKind.SINGLE_SELECT_TABLE) {
       const tableField = field as SingleSelectTableFieldConfig<TModel>;
-      const getVal = tableField.getRowValue || tableField.tableDataSource.getID;
+      const getVal = tableField.getRowValue ?? tableField.tableDataSource.getID ?? mnDefaultRowId;
       const value = selectedRows.length > 0 ? getVal(selectedRows[0]) : null;
       const control = this.form.get(field.key as string);
       if (control) {
@@ -739,7 +739,7 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
       }
     } else {
       const tableField = field as MultiSelectTableFieldConfig<TModel>;
-      const getVal = tableField.getRowValue || tableField.tableDataSource.getID;
+      const getVal = tableField.getRowValue ?? tableField.tableDataSource.getID ?? mnDefaultRowId;
       const values = selectedRows.map((row) => getVal(row));
       const control = this.form.get(field.key as string);
       if (control) {

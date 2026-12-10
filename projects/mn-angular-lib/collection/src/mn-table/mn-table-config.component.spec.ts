@@ -1,7 +1,7 @@
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { MnCollectionState, MnLanguageService, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row shape used by the configuration tests. */
@@ -14,7 +14,7 @@ type Row = {
  * Covers what {@link MnTable} does with a *misconfigured* data source.
  *
  * A misconfiguration used to throw out of `ngOnInit`, which aborted the rest of
- * init: the rows were never filtered and the `dataRows` subscription was never
+ * init: the rows were never filtered and the `rows` subscription was never
  * made, so the table rendered a permanently empty body that only filled in once
  * some later interaction (typing in the search box, changing a column filter)
  * happened to run the filter pass. That looked like a broken table rather than a
@@ -23,7 +23,7 @@ type Row = {
  */
 describe('MnTable data source configuration', () => {
   let fixture: ComponentFixture<MnTable<Row>>;
-  let rows: BehaviorSubject<Row[]>;
+  let rows: WritableSignal<Row[]>;
 
   const ROWS: Row[] = [
     { id: '1', name: 'Alice' },
@@ -33,18 +33,18 @@ describe('MnTable data source configuration', () => {
   /** Builds a table data source with the given overrides applied. */
   function makeDataSource(overrides: Partial<TableDataSource<Row>> = {}): TableDataSource<Row> {
     return {
-      dataRows: rows,
+      rows: rows,
       getID: (row) => row.id,
       columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
       emptyMessage: 'No items',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       ...overrides,
     };
   }
 
   beforeEach(async () => {
-    rows = new BehaviorSubject<Row[]>([...ROWS]);
+    rows = signal<Row[]>([...ROWS]);
     spyOn(console, 'error');
     await TestBed.configureTestingModule({
       imports: [MnTable],
@@ -79,7 +79,7 @@ describe('MnTable data source configuration', () => {
     const ds = makeDataSource({
       paginationMode: 'paginated',
       pageSize: 5,
-      totalItems: 40,
+      totalItems: signal<number | undefined>(40),
       onPageChange: () => undefined,
     });
     fixture.componentInstance.dataSource = ds;
@@ -183,7 +183,7 @@ describe('MnTable data source configuration', () => {
   it('measures widths with the automatic layout before pinning them', () => {
     // While the rows are still loading there is nothing worth measuring: the
     // skeleton placeholders would pin the bars' widths instead of the data's.
-    fixture.componentInstance.dataSource = makeDataSource({ state: MnCollectionState.LOADING });
+    fixture.componentInstance.dataSource = makeDataSource({ state: signal(MnCollectionState.LOADING) });
     fixture.detectChanges();
 
     const table: HTMLTableElement = fixture.nativeElement.querySelector('table');
@@ -279,12 +279,12 @@ describe('MnTable data source configuration', () => {
    * has to survive the rows themselves being replaced.
    */
   it('keeps showing a selected row after its page is replaced', async () => {
-    const rows = new BehaviorSubject<Row[]>([
+    const rows = signal<Row[]>([
       { id: '1', name: 'Alice' },
       { id: '2', name: 'Bob' },
     ]);
     fixture.componentInstance.dataSource = makeDataSource({
-      dataRows: rows,
+      rows: rows,
       selectionMode: 'multi',
       selectionSummary: true,
       initialSelectedIds: ['1'],
@@ -299,7 +299,7 @@ describe('MnTable data source configuration', () => {
     expect(summaryText()).toContain('Alice');
 
     // Page 2 arrives: Alice is no longer among the loaded rows.
-    rows.next([
+    rows.set([
       { id: '3', name: 'Charlie' },
       { id: '4', name: 'Dana' },
     ]);
@@ -315,18 +315,18 @@ describe('MnTable data source configuration', () => {
 
   /**
    * F160: chips / selectedIds survive a page change, but selectionChange used to
-   * re-resolve only against the current page's dataRows. Selecting on page 2 then
+   * re-resolve only against the current page's rows. Selecting on page 2 then
    * silently dropped every page-1 pick for consumers (e.g. add-members footer).
    */
   it('emits previously selected rows that are no longer on the current page', async () => {
-    const pageRows = new BehaviorSubject<Row[]>([
+    const pageRows = signal<Row[]>([
       { id: '1', name: 'Alice' },
       { id: '2', name: 'Bob' },
     ]);
-    const selectedRows = new BehaviorSubject<Row[]>([]);
+    const selectedRows = signal<Row[]>([]);
     const emitted: Row[][] = [];
     fixture.componentInstance.dataSource = makeDataSource({
-      dataRows: pageRows,
+      rows: pageRows,
       selectionMode: 'multi',
       selectionSummary: true,
       selectedRows,
@@ -341,10 +341,10 @@ describe('MnTable data source configuration', () => {
     fixture.componentInstance.toggle({ id: '1', name: 'Alice' });
     fixture.detectChanges();
     expect(emitted.at(-1)?.map((r) => r.id)).toEqual(['1']);
-    expect(selectedRows.value.map((r) => r.id)).toEqual(['1']);
+    expect(selectedRows().map((r) => r.id)).toEqual(['1']);
 
-    // Page 2: Alice is gone from dataRows, but still selected.
-    pageRows.next([
+    // Page 2: Alice is gone from rows, but still selected.
+    pageRows.set([
       { id: '3', name: 'Charlie' },
       { id: '4', name: 'Dana' },
     ]);
@@ -358,7 +358,7 @@ describe('MnTable data source configuration', () => {
 
     expect(fixture.componentInstance.selectedIds.size).toBe(2);
     expect(emitted.at(-1)?.map((r) => r.id).sort()).toEqual(['1', '3']);
-    expect(selectedRows.value.map((r) => r.id).sort()).toEqual(['1', '3']);
+    expect(selectedRows().map((r) => r.id).sort()).toEqual(['1', '3']);
   });
 
   it('hides the selection summary when nothing is selected', () => {
@@ -414,7 +414,7 @@ describe('MnTable data source configuration', () => {
   it('lets the data source override the responsive tag limit', async () => {
     const many: Row[] = Array.from({ length: 30 }, (_, i) => ({ id: String(i), name: `Row ${i}` }));
     fixture.componentInstance.dataSource = makeDataSource({
-      dataRows: new BehaviorSubject<Row[]>(many),
+      rows: signal<Row[]>(many),
       selectionMode: 'multi',
       selectionSummary: true,
       selectionSummaryLimit: 2,
@@ -434,7 +434,7 @@ describe('MnTable data source configuration', () => {
   it('collapses a large selection behind a show-more control', async () => {
     const many: Row[] = Array.from({ length: 30 }, (_, i) => ({ id: String(i), name: `Row ${i}` }));
     fixture.componentInstance.dataSource = makeDataSource({
-      dataRows: new BehaviorSubject<Row[]>(many),
+      rows: signal<Row[]>(many),
       selectionMode: 'multi',
       selectionSummary: true,
       initialSelectedIds: many.map((row) => row.id),
@@ -523,7 +523,7 @@ describe('MnTable data source configuration', () => {
   it('announces loading through a status region and marks the body busy (table)', () => {
     fixture.componentRef.setInput(
       'dataSource',
-      makeDataSource({ state: MnCollectionState.LOADING }),
+      makeDataSource({ state: signal(MnCollectionState.LOADING) }),
     );
     fixture.detectChanges();
     const status: HTMLElement = fixture.nativeElement.querySelector('[role="status"]');
@@ -533,7 +533,7 @@ describe('MnTable data source configuration', () => {
 
     fixture.componentRef.setInput(
       'dataSource',
-      makeDataSource({ state: MnCollectionState.RETRIEVED }),
+      makeDataSource({ state: signal(MnCollectionState.RETRIEVED) }),
     );
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="status"]').textContent?.trim()).toBe('');

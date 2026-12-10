@@ -1,7 +1,7 @@
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { LucidePencil, LucideTrash2 } from '@lucide/angular';
 import { ColumnDefinition, MnTable, MnTableRowAction, TableDataSource } from 'mn-angular-lib';
 
@@ -23,7 +23,7 @@ type Row = {
  */
 describe('MnTable row actions', () => {
   let fixture: ComponentFixture<MnTable<Row>>;
-  let rows: BehaviorSubject<Row[]>;
+  let rows: WritableSignal<Row[]>;
 
   /** The two rows every test renders: one active, one not. */
   const DATA: Row[] = [
@@ -41,7 +41,7 @@ describe('MnTable row actions', () => {
     overrides: Partial<ColumnDefinition<Row>> = {},
   ): TableDataSource<Row> {
     return {
-      dataRows: rows,
+      rows: rows,
       getID: (row) => row.id,
       columns: [
         { key: 'name', header: 'Name', cell: (row) => row.name },
@@ -67,7 +67,7 @@ describe('MnTable row actions', () => {
   }
 
   beforeEach(async () => {
-    rows = new BehaviorSubject<Row[]>(DATA);
+    rows = signal<Row[]>(DATA);
     await TestBed.configureTestingModule({
       imports: [MnTable],
       providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],

@@ -1,7 +1,7 @@
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { ColumnDefinition, MnColumnFilter, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row shape used by the column-filter tests. */
@@ -19,7 +19,7 @@ type Row = {
  */
 describe('MnTable column filters', () => {
   let fixture: ComponentFixture<MnTable<Row>>;
-  let rows: BehaviorSubject<Row[]>;
+  let rows: WritableSignal<Row[]>;
 
   const ROWS: Row[] = [
     { id: '1', name: 'Ada', age: 36 },
@@ -33,7 +33,7 @@ describe('MnTable column filters', () => {
     onColumnFilterChange?: (filters: MnColumnFilter[]) => void,
   ): TableDataSource<Row> {
     return {
-      dataRows: rows,
+      rows: rows,
       getID: (row) => row.id,
       columns,
       emptyMessage: 'No items',
@@ -97,7 +97,7 @@ describe('MnTable column filters', () => {
   }
 
   beforeEach(async () => {
-    rows = new BehaviorSubject<Row[]>(ROWS);
+    rows = signal<Row[]>(ROWS);
     await TestBed.configureTestingModule({
       imports: [MnTable],
       providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],

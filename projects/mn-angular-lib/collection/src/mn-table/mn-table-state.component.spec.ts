@@ -1,7 +1,7 @@
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row shape used by the state-rendering tests. */
@@ -14,12 +14,12 @@ type Row = {
  * Verifies that {@link MnTable} renders the correct chrome for each
  * {@link MnCollectionState}: skeletons while LOADING, the error placeholder on
  * ERROR, and the empty state on RETRIEVED-with-no-rows. The ERROR test also proves
- * the zoneless re-render contract: flipping `state` only repaints once the
- * consumer re-emits on `dataRows`.
+ * that `state` is a signal: setting it repaints the table on its own, with no
+ * re-emit on `rows`.
  */
 describe('MnTable data lifecycle state', () => {
   let fixture: ComponentFixture<MnTable<Row>>;
-  let rows: BehaviorSubject<Row[]>;
+  let rows: WritableSignal<Row[]>;
 
   /**
    * Builds a minimal table data source in the given state.
@@ -27,18 +27,18 @@ describe('MnTable data lifecycle state', () => {
    */
   function makeDataSource(state?: MnCollectionState): TableDataSource<Row> {
     return {
-      dataRows: rows,
+      rows: rows,
       getID: (row) => row.id,
       columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
       emptyMessage: 'No items',
       errorMessage: 'Could not load',
-      state,
+      state: state === undefined ? undefined : signal(state),
       canSearch: false,
     };
   }
 
   beforeEach(async () => {
-    rows = new BehaviorSubject<Row[]>([]);
+    rows = signal<Row[]>([]);
     await TestBed.configureTestingModule({
       imports: [MnTable],
       providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
@@ -62,16 +62,14 @@ describe('MnTable data lifecycle state', () => {
     expect(fixture.nativeElement.querySelector('mn-skeleton')).toBeNull();
   });
 
-  it('shows the error placeholder when state flips to ERROR and rows re-emit', () => {
+  it('shows the error placeholder when the state signal flips to ERROR', () => {
     const ds = makeDataSource(MnCollectionState.RETRIEVED);
     fixture.componentInstance.dataSource = ds;
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('No items');
 
-    // A failed reload: flip the state, then re-emit on dataRows so the zoneless
-    // component runs change detection and re-reads the new state.
-    ds.state = MnCollectionState.ERROR;
-    rows.next([]);
+    // A failed reload: only the state changes.
+    (ds.state as WritableSignal<MnCollectionState>).set(MnCollectionState.ERROR);
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('Could not load');

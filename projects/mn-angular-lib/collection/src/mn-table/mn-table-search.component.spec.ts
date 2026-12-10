@@ -1,7 +1,7 @@
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row shape used by the search auto-enable tests. */
@@ -37,11 +37,11 @@ describe('MnTable search auto-enable', () => {
     extra: Partial<TableDataSource<Row>> = {},
   ): TableDataSource<Row> {
     return {
-      dataRows: new BehaviorSubject<Row[]>(makeRows(rowCount)),
+      rows: signal<Row[]>(makeRows(rowCount)),
       getID: (row) => row.id,
       columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
       emptyMessage: 'No items',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       paginationMode: 'none',
       isInSearch: (row, term) => row.name.toLowerCase().includes(term),
       ...extra,
@@ -102,7 +102,7 @@ describe('MnTable search auto-enable', () => {
   it('counts totalItems, not the current page, for a server-paginated source', () => {
     fixture.componentInstance.dataSource = makeDataSource(5, {
       paginationMode: 'paginated',
-      totalItems: 40,
+      totalItems: signal<number | undefined>(40),
       onPageChange: () => undefined,
     });
     fixture.detectChanges();
@@ -130,9 +130,9 @@ describe('MnTable search auto-enable', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance.isSearchable).toBeTrue();
 
-    // A server-side search would replace dataRows with the (shorter) result set.
+    // A server-side search would replace rows with the (shorter) result set.
     fixture.componentInstance.searchValue = 'Row 1';
-    ds.dataRows.next(makeRows(2));
+    (ds.rows as WritableSignal<Row[]>).set(makeRows(2));
 
     expect(fixture.componentInstance.isSearchable).toBeTrue();
   });

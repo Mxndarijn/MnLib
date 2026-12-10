@@ -3,15 +3,20 @@ import {
   ChangeDetectorRef,
   Directive,
   DoCheck,
+  effect,
+  EffectRef,
   ElementRef,
   inject,
+  Injector,
   Input,
   OnDestroy,
   OnInit,
   TemplateRef,
+  untracked,
 } from '@angular/core';
 
 import {debounceTime, skip, Subject, Subscription} from 'rxjs';
+import {LucideIconData} from '@lucide/angular';
 import {MnLanguageService} from 'mn-angular-lib/core';
 import {MnSelectOption} from 'mn-angular-lib/forms';
 import {MnCollectionDataSource, MnCollectionState} from './mn-collection.types';
@@ -19,7 +24,24 @@ import * as lucide from 'lucide';
 import { lucideIcons } from 'mn-angular-lib/core';
 
 /** Lucide icons this file renders. */
-const ICONS = lucideIcons({ Inbox: lucide.Inbox });
+const ICONS = lucideIcons({ Inbox: lucide.Inbox, SearchX: lucide.SearchX });
+
+/**
+ * The id of a row when the data source declares no `getID`: its `id` property, as a string.
+ * @param row The row.
+ * @returns The row's id.
+ */
+export function mnDefaultRowId(row: unknown): string {
+  return String((row as { id?: unknown } | null)?.id);
+}
+
+/** The empty state a collection renders, already translated. */
+export type MnResolvedEmptyState = {
+  icon: LucideIconData | null;
+  title: string;
+  body?: string;
+  action?: { label: string; icon?: LucideIconData; run: () => void };
+};
 
 /**
  * Shared chrome for MnLib collection components (table, list, grid):
@@ -75,10 +97,19 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   private pageHeightMeasured = false;
 
   protected readonly cdr = inject(ChangeDetectorRef);
+  private readonly collectionInjector = inject(Injector);
+  /** Repaints when the data source's signals change; created in {@link ngOnInit}. */
+  private dataEffect?: EffectRef;
+  /** The rows array last filtered in, so a state-only change does not re-filter. */
+  private lastSourceRows?: T[];
+  /**
+   * Rows appended by the built-in load-more (`loadAdditionalRows`), merged over the source's
+   * rows until the source itself changes. Kept here because `rows` is a read-only signal.
+   */
+  private appendedRows: T[] | null = null;
   protected readonly lang = inject(MnLanguageService);
   /** Prefix used in validation error messages, e.g. `MnList`. Overridden by subclasses. */
   protected readonly componentName: string = 'MnCollection';
-  private dataSubscription?: Subscription;
   private searchSubject = new Subject<string>();
   private searchSubscription?: Subscription;
   private langSubscription?: Subscription;
@@ -109,7 +140,7 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
    * Every internal loading check routes through this.
    */
   get collectionState(): MnCollectionState {
-    return this.dataSource.state ?? MnCollectionState.RETRIEVED;
+    return this.dataSource.state?.() ?? MnCollectionState.RETRIEVED;
   }
 
   /** Whether the collection is currently loading (skeleton placeholders shown). */
@@ -146,9 +177,8 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
     if (!this.dataSource.isInSearch && !this.isServerSearched) return false;
     if (this.searchValue.length > 0) return true;
     const threshold = this.dataSource.searchThreshold ?? MnCollectionBase.DEFAULT_SEARCH_THRESHOLD;
-    const rowCount = this.isServerPaginated && this.dataSource.totalItems != null
-      ? this.dataSource.totalItems
-      : (this.dataSource.dataRows.value ?? []).length;
+    const total = this.dataSource.totalItems?.();
+    const rowCount = this.isServerPaginated && total != null ? total : this.sourceRows.length;
     return rowCount >= threshold;
   }
 
@@ -167,7 +197,7 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
     const mode = this.dataSource.paginationMode ?? 'load-more';
     // Server-side load-more: check if there are more items to load.
     if (this.dataSource.onLoadMore) {
-      const totalItems = this.dataSource.totalItems ?? 0;
+      const totalItems = this.dataSource.totalItems?.() ?? 0;
       return mode === 'load-more' && this.filteredItems.length < totalItems;
     }
     const strategy = this.dataSource.paginationStrategy;
@@ -200,8 +230,9 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
 
   /** Total number of items, accounting for server-side pagination. */
   get totalItemCount(): number {
-    if (this.isServerPaginated && this.dataSource.totalItems != null) {
-      return this.dataSource.totalItems;
+    const total = this.dataSource.totalItems?.();
+    if (this.isServerPaginated && total != null) {
+      return total;
     }
     return this.filteredItems.length;
   }
@@ -264,12 +295,22 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
 
     this.applyFilter(false);
 
-    // Skip the initial BehaviorSubject emission (already handled above).
-    this.dataSubscription = this.dataSource.dataRows.pipe(skip(1)).subscribe(() => {
-      this.applyFilter(false);
-      this.onRowsChanged();
-      this.cdr.markForCheck();
-    });
+    this.lastSourceRows = this.dataSource.rows();
+
+    // Re-filter whenever the rows (or the server total) change. State is read by the template
+    // through `collectionState`, which marks the view on its own.
+    this.dataEffect = effect(() => {
+      const rows = this.dataSource.rows();
+      this.dataSource.totalItems?.();
+      untracked(() => {
+        if (rows === this.lastSourceRows) return;
+        this.lastSourceRows = rows;
+        this.appendedRows = null;
+        this.applyFilter(false);
+        this.onRowsChanged();
+        this.cdr.markForCheck();
+      });
+    }, {injector: this.collectionInjector});
 
     this.searchSubscription = this.searchSubject
       .pipe(debounceTime(300))
@@ -300,7 +341,7 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   }
 
   ngOnDestroy(): void {
-    this.dataSubscription?.unsubscribe();
+    this.dataEffect?.destroy();
     this.searchSubscription?.unsubscribe();
     this.langSubscription?.unsubscribe();
   }
@@ -359,7 +400,7 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
     promise
       .then(rows => this.processLoadedRows(rows))
       .catch(() => {
-        // The resolved path is repainted by the `dataRows` subscription; a rejection reaches
+        // The resolved path is repainted by processLoadedRows; a rejection reaches
         // nothing, which would leave the load-more button spinning with no way to retry.
         this.loadingMoreRows = false;
         this.cdr.markForCheck();
@@ -371,8 +412,73 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   }
 
   trackByID = (_index: number, item: T): string => {
-    return this.dataSource.getID(item);
+    return this.rowId(item);
   };
+
+  /**
+   * The id of a row: the data source's `getID`, or `String(row.id)`.
+   * @param row The row.
+   * @returns Its id.
+   */
+  rowId(row: T): string {
+    return (this.dataSource.getID ?? mnDefaultRowId)(row);
+  }
+
+  /** The rows to filter: the source's rows, plus any the built-in load-more appended. */
+  protected get sourceRows(): T[] {
+    return this.appendedRows ?? this.dataSource.rows() ?? [];
+  }
+
+  // ── Empty state ──
+
+  /**
+   * Whether a search (or, on a table, a column filter) is narrowing the rows, so an empty result
+   * is a miss rather than an empty collection.
+   */
+  get isNarrowed(): boolean {
+    return this.searchValue.length > 0;
+  }
+
+  /**
+   * The built-in empty state, translated: the data source's {@link MnCollectionDataSource.empty},
+   * its no-match variant while {@link isNarrowed}, or the plain `emptyMessage` fallback.
+   * Read at render time, so it follows the locale.
+   */
+  get emptyState(): MnResolvedEmptyState {
+    const empty = this.dataSource.empty;
+    if (empty) {
+      if (this.isNarrowed && empty.noMatch !== false) {
+        const noMatch = empty.noMatch;
+        if (noMatch) {
+          return {
+            icon: noMatch.icon === undefined ? ICONS.SearchX : noMatch.icon,
+            title: this.lang.t(noMatch.titleKey),
+            body: noMatch.bodyKey ? this.lang.t(noMatch.bodyKey) : undefined,
+          };
+        }
+        return {
+          icon: ICONS.SearchX,
+          title: this.resolveLabel(undefined, 'mnCollection.noMatchTitle', 'No matches'),
+          body: this.resolveLabel(undefined, 'mnCollection.noMatchBody', 'Try a different search or clear the filters.'),
+        };
+      }
+      return {
+        icon: empty.icon === undefined ? this.defaultEmptyIcon : empty.icon,
+        title: this.lang.t(empty.titleKey),
+        body: empty.bodyKey ? this.lang.t(empty.bodyKey) : undefined,
+        action: empty.action
+          ? {label: this.lang.t(empty.action.labelKey), icon: empty.action.icon, run: empty.action.run}
+          : undefined,
+      };
+    }
+    const icon = this.dataSource.emptyIcon;
+    return {
+      icon: icon === undefined ? this.defaultEmptyIcon : icon,
+      title: this.dataSource.emptyMessageKey
+        ? this.lang.t(this.dataSource.emptyMessageKey)
+        : this.dataSource.emptyMessage ?? this.resolveLabel(undefined, 'mnCollection.empty', 'No results'),
+    };
+  }
 
   // ── Skeleton ──
 
@@ -427,9 +533,6 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
    * Subclasses override to resolve their own keys; call `super` to keep these.
    */
   protected resolveTranslationKeys(): void {
-    if (this.dataSource.emptyMessageKey) {
-      this.dataSource.emptyMessage = this.lang.t(this.dataSource.emptyMessageKey);
-    }
     if (this.dataSource.errorMessageKey) {
       this.dataSource.errorMessage = this.lang.t(this.dataSource.errorMessageKey);
     }
@@ -499,11 +602,13 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
 
   protected processLoadedRows(rows: T[]): void {
     const merged = [...new Map(
-      [...this.dataSource.dataRows.value, ...rows].map(item => [this.dataSource.getID(item), item])
+      [...this.sourceRows, ...rows].map(item => [this.rowId(item), item])
     ).values()];
-    this.dataSource.dataRows.next(merged);
+    this.appendedRows = merged;
     this.loadingMoreRows = false;
     this.applyFilter(false);
+    this.onRowsChanged();
+    this.cdr.markForCheck();
   }
 
   /**
