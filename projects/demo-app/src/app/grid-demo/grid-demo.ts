@@ -1,5 +1,4 @@
-import { Component, OnInit, TemplateRef, viewChild } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { Component, OnInit, TemplateRef, viewChild, signal, WritableSignal } from '@angular/core';
 import { GridDataSource, MnButton, MnCollectionState, MnGrid, MnSkeleton } from 'mn-angular-lib';
 import { DemoPageComponent } from '../shared/demo-page.component';
 import { DemoExampleComponent } from '../shared/demo-example.component';
@@ -86,11 +85,11 @@ export class GridDemo implements OnInit {
 
     // Explicit per-breakpoint columns: 1 / 2 / 3.
     this.basicDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       cardTemplate: card,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       layout: { cols: { base: 1, sm: 2, lg: 3 }, gap: '1rem' },
@@ -98,11 +97,11 @@ export class GridDemo implements OnInit {
 
     // Auto-fit: cards wrap to fill the row based on a minimum width.
     this.autoFitDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       cardTemplate: card,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       layout: { minCardWidth: '16rem', gap: '1rem' },
@@ -110,11 +109,11 @@ export class GridDemo implements OnInit {
 
     // Preview cap: only the first 3 cards, with a toolbar "view all" affordance.
     this.previewDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       cardTemplate: card,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       toolbarTemplate: this.toolbarTpl(),
@@ -123,11 +122,11 @@ export class GridDemo implements OnInit {
 
     // Loading: default card skeleton (no skeleton field).
     this.defaultSkeletonDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       cardTemplate: card,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.LOADING,
+      state: signal(MnCollectionState.LOADING),
       skeletonRowCount: 6,
       canSearch: false,
       paginationMode: 'none',
@@ -136,11 +135,11 @@ export class GridDemo implements OnInit {
 
     // Loading: consumer-profiled skeleton matching the card's shape.
     this.customSkeletonDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       cardTemplate: card,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.LOADING,
+      state: signal(MnCollectionState.LOADING),
       skeletonRowCount: 6,
       skeleton: this.skeletonTpl(),
       canSearch: false,
@@ -150,11 +149,11 @@ export class GridDemo implements OnInit {
 
     // Search + client-side pagination over the full set.
     this.searchPaginatedDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...ALL_USERS]),
+      rows: signal<User[]>([...ALL_USERS]),
       getID: (row) => row.id,
       cardTemplate: card,
       emptyMessage: 'No users match your search.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: true,
       searchPlaceholder: 'Search users...',
       isInSearch: (row, term) =>
@@ -167,11 +166,11 @@ export class GridDemo implements OnInit {
 
     // Whole-card click.
     this.clickDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       cardTemplate: card,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       onItemClick: (user) => this.onCardClick(user),
@@ -180,11 +179,11 @@ export class GridDemo implements OnInit {
 
     // In-card action buttons (stopPropagation) alongside a card click.
     this.actionsDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       cardTemplate: this.actionsCardTpl(),
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       onItemClick: (user) => this.onCardClick(user),
@@ -193,11 +192,11 @@ export class GridDemo implements OnInit {
 
     // Empty state.
     this.emptyDataSource = {
-      dataRows: new BehaviorSubject<User[]>([]),
+      rows: signal<User[]>([]),
       getID: (row) => row.id,
       cardTemplate: card,
       emptyMessage: 'No data available. Try adding some users.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       layout: { cols: { base: 1, sm: 2, lg: 3 }, gap: '1rem' },
@@ -205,16 +204,10 @@ export class GridDemo implements OnInit {
   }
 
   toggleSkeletonLoading(): void {
-    const loading = this.defaultSkeletonDataSource.state !== MnCollectionState.LOADING;
-    // mn-grid is OnPush: replace the dataSource reference so the new state is detected.
-    this.defaultSkeletonDataSource = {
-      ...this.defaultSkeletonDataSource,
-      state: loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED,
-    };
-    this.customSkeletonDataSource = {
-      ...this.customSkeletonDataSource,
-      state: loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED,
-    };
+    const loading = this.defaultSkeletonDataSource.state?.() !== MnCollectionState.LOADING;
+    // The state is a signal: setting it repaints the collection.
+    (this.defaultSkeletonDataSource.state as WritableSignal<MnCollectionState>).set(loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED);
+    (this.customSkeletonDataSource.state as WritableSignal<MnCollectionState>).set(loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED);
   }
 
   onCardClick(user: User): void {
