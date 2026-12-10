@@ -1,7 +1,28 @@
-import {ApplicationRef, inject, Injectable, signal} from '@angular/core';
+import {ApplicationRef, inject, Injectable, isDevMode, signal} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
 import {BehaviorSubject, firstValueFrom, Observable} from 'rxjs';
-import {MnTranslationMap, MnTranslations} from './mn-language.types';
+import {MnTranslationMap} from './mn-language.types';
+
+/** One locale's translations, flattened to dotted keys once when they arrive. */
+type FlatTranslations = Record<string, string>;
+
+/**
+ * Flattens a nested translation tree into dotted keys: `{ form: { email: 'E' } }` becomes
+ * `{ 'form.email': 'E' }`. Keys that are dotted already stay as they are.
+ * @param map The tree.
+ * @param prefix The dotted path of `map` itself.
+ * @param into The flat map being filled.
+ * @returns The flat map.
+ */
+function flatten(map: MnTranslationMap | null | undefined, prefix = '', into: FlatTranslations = {}): FlatTranslations {
+  if (!map) return into;
+  for (const [key, value] of Object.entries(map)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (typeof value === 'string') into[path] = value;
+    else if (value && typeof value === 'object') flatten(value, path, into);
+  }
+  return into;
+}
 
 /**
  * Key suffix per CLDR plural category.
@@ -23,7 +44,8 @@ export class MnLanguageService {
   private readonly http = inject(HttpClient);
   private readonly appRef = inject(ApplicationRef);
 
-  private _translations: MnTranslations = {};
+  /** Translations per locale, flattened at load so a lookup is a single property read. */
+  private _translations: Record<string, FlatTranslations> = {};
   private _locale$ = new BehaviorSubject<string>('en');
 
   /**
@@ -46,10 +68,7 @@ export class MnLanguageService {
   private _urlPattern: string | null = null;
   private _debug = false;
 
-  /**
-   * `Intl.PluralRules` per locale. Cached because {@link translate} runs on every change
-   * detection through the impure `mnTranslate` pipe, and constructing one is not cheap.
-   */
+  /** `Intl.PluralRules` per locale. Cached because constructing one is not cheap. */
   private readonly _pluralRules = new Map<string, Intl.PluralRules | null>();
 
   /** Observable of the current active locale. */
@@ -61,10 +80,19 @@ export class MnLanguageService {
   }
 
   /**
-   * Enable or disable debug logging.
+   * Bumped whenever translations are registered at runtime. Reading it (as the `mnTranslate`
+   * pipe does) ties a view to that, so a memoised translation is refreshed when texts change.
+   */
+  get revision(): number {
+    return this._revision();
+  }
+
+  /**
+   * Enable or disable debug logging. Only takes effect in dev mode: a production build never
+   * logs, whatever the app passes, since a missing-key warning per lookup floods the console.
    */
   setDebug(enabled: boolean): void {
-    this._debug = enabled;
+    this._debug = enabled && isDevMode();
     if (enabled) {
       console.log(`[MnLanguage] Debug mode enabled`);
     }
@@ -102,7 +130,7 @@ export class MnLanguageService {
       const map = await firstValueFrom(
         this.http.get<MnTranslationMap>(url)
       );
-      this._translations[locale] = map ?? {};
+      this._translations[locale] = flatten(map);
       if (this._debug) {
         console.log(`[MnLanguage] Loaded locale "${locale}"`, this._translations[locale]);
       }
@@ -129,10 +157,8 @@ export class MnLanguageService {
    * Register translations for a locale directly from code (no HTTP needed).
    */
   registerTranslations(locale: string, translations: MnTranslationMap): void {
-    this._translations[locale] = {
-      ...(this._translations[locale] ?? {}),
-      ...translations,
-    };
+    // Merged key by key: registering `{ form: { a } }` no longer drops the rest of `form`.
+    this._translations[locale] = flatten(translations, '', {...(this._translations[locale] ?? {})});
     this._revision.update(v => v + 1);
   }
 
@@ -168,7 +194,7 @@ export class MnLanguageService {
 
     if (params) {
       for (const [paramKey, paramValue] of Object.entries(params)) {
-        value = value.replace(new RegExp(`\\{\\{${paramKey}\\}\\}`, 'g'), String(paramValue));
+        value = value.split(`{{${paramKey}}}`).join(String(paramValue));
       }
     }
 
@@ -191,7 +217,7 @@ export class MnLanguageService {
    * @returns The key to look up: the plural sibling, or `key` itself.
    */
   private resolvePluralKey(
-    map: MnTranslationMap,
+    map: FlatTranslations,
     key: string,
     params?: Record<string, string | number>,
   ): string {
@@ -230,22 +256,10 @@ export class MnLanguageService {
   }
 
   /**
-   * Helper to retrieve a value from a potentially nested translation map using a dot-notated key.
+   * Looks a dotted key up in a locale's flattened translations.
    */
-  private getValueFromMap(map: MnTranslationMap, key: string): string | undefined {
-    // A flattened bundle holds the dotted key verbatim; a nested one is walked below.
-    const direct = map[key];
-    if (typeof direct === 'string') return direct;
-
-    const parts = key.split('.');
-    let current: MnTranslationMap | string | undefined = map;
-
-    for (const part of parts) {
-      if (current === null || typeof current !== 'object') return undefined;
-      current = current[part];
-    }
-
-    return typeof current === 'string' ? current : undefined;
+  private getValueFromMap(map: FlatTranslations, key: string): string | undefined {
+    return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
   }
 
   /**
