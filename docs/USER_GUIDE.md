@@ -23,7 +23,7 @@ import { provideMnConfig, provideMnLanguage } from 'mn-angular-lib';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideHttpClient(),
-    // Load config from assets. Debug mode enabled.
+    // Load config from assets. The debug flag only logs in a dev build.
     ...provideMnConfig('assets/config/mn-config.json5', true),
     // Optional: provide language settings if not using the config file for it
     ...provideMnLanguage({
@@ -69,6 +69,36 @@ Create `assets/config/mn-config.json5`. JSON5 allows comments and unquoted keys.
   }
 }
 ```
+
+## Collections (table, list, grid)
+
+A data source holds signals: `rows`, and optionally `state` and `totalItems`. The collection
+repaints whenever one changes. `MnCollectionStore` owns all three and loads them
+(stale-while-revalidate, overtaken responses dropped); `MnPagedCollection` adds server-side
+page, page size, search and filters.
+
+```typescript
+import { MnPagedCollection, TableDataSource, actionsColumn } from 'mn-angular-lib';
+
+readonly users = new MnPagedCollection<User>({
+  load: ({ page, pageSize, search }) => this.api.users({ page, pageSize, search }), // { data, totalItems }
+});
+
+dataSource: TableDataSource<User> = {
+  ...this.users.source,
+  columns: [
+    { key: 'name', headerKey: 'users.name', cell: (u) => u.name, sortType: ColumnSortType.STRING },
+    actionsColumn<User>([{ icon: ICONS.Pencil, labelKey: 'common.edit', run: (u) => this.edit(u) }]),
+  ],
+  empty: { titleKey: 'users.emptyTitle', bodyKey: 'users.emptyBody', icon: ICONS.UserPlus },
+};
+
+ngOnInit() { void this.users.reload(); }
+```
+
+Row ids default to `row.id`; headers, sorting and the empty message are optional. The `empty`
+state switches to a "nothing matched" variant while a search or filter narrows the rows.
+Upgrading from v2: see [MIGRATION-v3.md](../MIGRATION-v3.md).
 
 ## Configuration System
 

@@ -1,5 +1,7 @@
 # 
 
+Upgrading from v2? See [MIGRATION-v3.md](MIGRATION-v3.md).
+
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 20.3.8.
 
 ## Development server
