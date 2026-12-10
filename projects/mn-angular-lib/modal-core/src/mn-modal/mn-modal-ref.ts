@@ -18,10 +18,13 @@ export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
    * @param componentRef The rendered modal shell, or null while `MnModalService` is still
    * loading the modal components (`mn-angular-lib/modal-ui`); it is attached with {@link attach}.
    * @param config The modal's mutable working config, shared with the shell.
+   * @param resolveText Fills translation keys (`titleKey`, `labelKey`, …) into their texts; run
+   *   again after every {@link update}, so an update may carry keys too.
    */
   constructor(
     private componentRef: ComponentRef<unknown> | null,
-    private config: BaseModalConfig<TResult>
+    private config: BaseModalConfig<TResult>,
+    private readonly resolveText?: (config: object) => void,
   ) {}
 
   close(result?: TResult): void {
@@ -52,6 +55,7 @@ export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
 
   update(config: Partial<BaseModalConfig<TResult>>): void {
     Object.assign(this.config, config);
+    this.resolveText?.(this.config);
     // Trigger change detection on the shell component, once it is rendered
     this.componentRef?.changeDetectorRef.detectChanges();
   }

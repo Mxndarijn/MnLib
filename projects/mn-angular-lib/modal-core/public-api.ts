@@ -10,3 +10,4 @@ export * from './src/mn-modal/mn-modal-action-icons';
 export * from './src/mn-modal/mn-modal-haptics';
 export * from './src/mn-modal/builder';
 export { MnModalRef } from './src/mn-modal/mn-modal-ref';
+export * from './src/mn-modal/mn-modal-text';

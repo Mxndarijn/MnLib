@@ -15,6 +15,7 @@ import {
   ModalCancelHandler,
   ModalFooterAction,
   ModalI18nLabels,
+  ModalI18nLabelKeys,
   ModalInputMap,
   ModalIntent,
   ModalPollingConfig,
@@ -49,6 +50,24 @@ export abstract class BaseModalBuilder<TConfig extends BaseModalConfig<TResult> 
 
   description(description: string): this {
     this.config.description = description;
+    return this;
+  }
+
+  /** Sets the title by translation key; translated when the modal opens. */
+  titleKey(key: string): this {
+    this.config.titleKey = key;
+    return this;
+  }
+
+  /** Sets the subtitle by translation key; translated when the modal opens. */
+  subtitleKey(key: string): this {
+    this.config.subtitleKey = key;
+    return this;
+  }
+
+  /** Sets the description by translation key; translated when the modal opens. */
+  descriptionKey(key: string): this {
+    this.config.descriptionKey = key;
     return this;
   }
 
@@ -114,7 +133,7 @@ export abstract class BaseModalBuilder<TConfig extends BaseModalConfig<TResult> 
     return this;
   }
 
-  i18n(labels: ModalI18nLabels): this {
+  i18n(labels: ModalI18nLabels & ModalI18nLabelKeys): this {
     this.config.i18n = labels;
     return this;
   }

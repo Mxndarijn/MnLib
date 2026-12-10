@@ -40,6 +40,11 @@ export class WizardModalBuilder<TResult = WizardResult> extends BaseModalBuilder
     return this;
   }
 
+  /** Not supported for wizard modals, as {@link description}. */
+  override descriptionKey(_key: string): this {
+    return this;
+  }
+
   step<TStepModel = unknown>(
     step: WizardStepConfig<TStepModel> | ((builder: StepBuilder<TStepModel>) => void)
   ): this {
@@ -65,6 +70,23 @@ export class WizardModalBuilder<TResult = WizardResult> extends BaseModalBuilder
     const builtStep = builder.build();
     this.config.steps.push(builtStep as unknown as WizardStepConfig<unknown>);
     return this;
+  }
+
+  /**
+   * Adds a step whose title is a translation key, translated when the modal opens.
+   * @param titleKey Translation key of the step title.
+   * @param buildFn Fills in the step.
+   * @param id Step id; defaults to `step-<index>`.
+   */
+  addStepKey<TStepModel = unknown>(
+    titleKey: string,
+    buildFn: (builder: StepBuilder<TStepModel>) => void,
+    id?: ModalStepId
+  ): this {
+    return this.addStep<TStepModel>('', (builder) => {
+      builder.titleKey(titleKey);
+      buildFn(builder);
+    }, id);
   }
 
   startAt(stepId: ModalStepId): this {

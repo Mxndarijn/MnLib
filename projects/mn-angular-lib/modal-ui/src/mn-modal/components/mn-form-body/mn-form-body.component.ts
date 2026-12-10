@@ -638,7 +638,8 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
   /** Convert SelectOption[] to MnSelectOption[] for mn-lib-select */
   getSelectOptions(field: FormFieldConfig<TModel>): MnSelectOption[] {
     return this.getFieldOptions(field).map((o) => ({
-      label: o.label,
+      // Loaded options (a field `dataSource`) were not there when the modal resolved its keys.
+      label: o.label ?? (o.labelKey ? this.languageService.t(o.labelKey) : ''),
       value: o.value,
       disabled: o.state === 'disabled',
     }));

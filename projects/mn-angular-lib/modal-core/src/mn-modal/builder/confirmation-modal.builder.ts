@@ -22,6 +22,12 @@ export class ConfirmationModalBuilder<TResult = boolean> extends BaseModalBuilde
     });
   }
 
+  /** Sets the message by translation key; translated when the modal opens. */
+  messageKey(key: string): this {
+    this.config.messageKey = key;
+    return this;
+  }
+
   message(text: string): this {
     this.config.message = text;
     return this;
