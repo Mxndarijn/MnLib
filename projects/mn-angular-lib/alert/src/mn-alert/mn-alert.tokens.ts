@@ -26,7 +26,7 @@ export const DEFAULT_MN_ALERT_CONFIG: Required<MnAlertConfig> = {
     info: 'mn-alert-info',
     warning: 'mn-alert-warning',
     error: 'mn-alert-error',
-    default: 'alert'
+    default: 'mn-alert-default'
   },
   icons: {},
   fallbackDuration: 4000,

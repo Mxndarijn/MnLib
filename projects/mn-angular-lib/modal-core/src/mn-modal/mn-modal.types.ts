@@ -2,7 +2,7 @@ import {TemplateRef, Type} from '@angular/core';
 import {Observable} from 'rxjs';
 import {AsyncValidatorFn, ValidatorFn} from '@angular/forms';
 import {LucideIconData} from '@lucide/angular';
-import {TableDataSource} from 'mn-angular-lib/collection';
+import type {TableDataSource} from 'mn-angular-lib/collection';
 
 export { Type, TemplateRef };
 export type {LucideIconData};

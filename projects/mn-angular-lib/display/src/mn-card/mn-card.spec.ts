@@ -1,5 +1,6 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
@@ -156,5 +157,20 @@ describe('MnCard', () => {
     expect(link.classList).toContain('focus-visible:ring-primary');
     expect(link.classList).toContain('cursor-pointer');
     expect(link.classList).toContain('motion-reduce:hover:translate-y-0');
+  });
+
+  it('resolves its classes once per configuration, not on every change-detection pass', () => {
+    host.data = { padding: 'md' };
+    fixture.detectChanges();
+    const instance: MnCard = fixture.debugElement.query(By.css('mn-card')).componentInstance;
+    const first = instance['classes']();
+
+    for (let pass = 0; pass < 5; pass++) fixture.detectChanges();
+    expect(instance['classes']()).toBe(first);
+
+    host.data = { layout: 'row' };
+    fixture.detectChanges();
+    expect(instance['classes']()).not.toBe(first);
+    expect(classes()).toContain('flex-row');
   });
 });

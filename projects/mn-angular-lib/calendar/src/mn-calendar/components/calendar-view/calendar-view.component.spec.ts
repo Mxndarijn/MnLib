@@ -21,12 +21,45 @@ class LanguageStub {
   }
 }
 
+/**
+ * Stand-in for the `MediaQueryList` the calendar watches for its mobile breakpoint,
+ * so a spec decides the viewport class instead of the Karma window's real size.
+ */
+class FakeMediaQueryList {
+  /** Whether the viewport is below the mobile breakpoint. */
+  matches = false;
+  /** Listeners currently attached for `change`. */
+  readonly listeners = new Set<() => void>();
+
+  /**
+   * @param media The query string the component asked for.
+   */
+  constructor(readonly media: string) {}
+
+  /** Records a `change` listener. */
+  addEventListener(_type: string, listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  /** Drops a `change` listener. */
+  removeEventListener(_type: string, listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+
+  /** Simulates the viewport crossing the breakpoint. */
+  cross(matches: boolean): void {
+    this.matches = matches;
+    this.listeners.forEach((listener) => listener());
+  }
+}
+
 /** Wednesday 15 January 2025. Its week runs Mon 13 – Sun 19 January. */
 const WEDNESDAY_15_JAN = new Date(2025, 0, 15);
 
 describe('CalendarViewComponent', () => {
   let fixture: ComponentFixture<CalendarViewComponent>;
   let component: CalendarViewComponent;
+  let mediaQuery: FakeMediaQueryList | undefined;
 
   /** Builds the calendar focused on a given day in a given view. */
   async function createCalendar(view: CalendarView, focus = WEDNESDAY_15_JAN): Promise<void> {
@@ -43,11 +76,15 @@ describe('CalendarViewComponent', () => {
   }
 
   // These specs exercise the desktop view logic (month/week switching, period
-  // labels). Pin a desktop width so the responsive mobile breakpoint — which
+  // labels). Pin a desktop viewport so the responsive mobile breakpoint — which
   // forces day view on a narrow window — doesn't override the view under test on
   // whatever size the Karma browser happens to open at.
   beforeEach(() => {
-    Object.defineProperty(window, 'innerWidth', {configurable: true, value: 1280});
+    mediaQuery = undefined;
+    spyOn(window, 'matchMedia').and.callFake((media: string) => {
+      mediaQuery = new FakeMediaQueryList(media);
+      return mediaQuery as unknown as MediaQueryList;
+    });
   });
 
   afterEach(() => TestBed.resetTestingModule());
@@ -207,6 +244,37 @@ describe('CalendarViewComponent', () => {
       await createCalendar(CalendarView.WEEK);
       const input = (fixture.nativeElement as HTMLElement).querySelector('input[type="date"]');
       expect(input?.id).toBe(`${component.panelId}-date`);
+    });
+  });
+
+  describe('the mobile breakpoint', () => {
+    it('watches the breakpoint through matchMedia instead of a window resize listener', async () => {
+      const addListener = spyOn(window, 'addEventListener').and.callThrough();
+      await createCalendar(CalendarView.WEEK);
+
+      expect(mediaQuery?.media).toBe('not all and (min-width: 768px)');
+      expect(mediaQuery?.listeners.size).toBe(1);
+      expect(addListener.calls.allArgs().some(([type]) => type === 'resize')).toBeFalse();
+    });
+
+    it('switches to day view when the viewport crosses below the breakpoint', async () => {
+      await createCalendar(CalendarView.WEEK);
+      expect(component.isMobileView).toBeFalse();
+
+      mediaQuery!.cross(true);
+      fixture.detectChanges();
+
+      expect(component.isMobileView).toBeTrue();
+      expect(component.currentView).toBe(CalendarView.DAY);
+    });
+
+    it('stops listening when the calendar is destroyed', async () => {
+      await createCalendar(CalendarView.WEEK);
+      const query = mediaQuery!;
+
+      fixture.destroy();
+
+      expect(query.listeners.size).toBe(0);
     });
   });
 });

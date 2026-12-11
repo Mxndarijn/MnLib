@@ -147,6 +147,22 @@ describe('MnTable data source (zoneless change detection)', () => {
     expect(reports.length).toBe(1);
   });
 
+  it('translates column headers and filter placeholders without writing into the columns', async () => {
+    TestBed.inject(MnLanguageService).registerTranslations('en', { x: { name: 'Full name', any: 'Anyone' } });
+    const column: TableDataSource<Row>['columns'][number] = {
+      key: 'name',
+      headerKey: 'x.name',
+      filterPlaceholderKey: 'x.any',
+      cell: (row) => row.name,
+    };
+    await render({ rows: signal([{ id: 1, name: 'Ada' }]), canSearch: false, columns: [column] });
+
+    expect(fixture.nativeElement.querySelector('thead')?.textContent).toContain('Full name');
+    expect(table().filterPlaceholderText(column)).toBe('Anyone');
+    expect(column.header).toBeUndefined();
+    expect(column.filterPlaceholder).toBeUndefined();
+  });
+
   it('translates the error message and labels at render time without writing into the source', async () => {
     TestBed.inject(MnLanguageService).registerTranslations('en', { x: { broken: 'Broken', more: 'More' } });
     const source: TableDataSource<Row> = {

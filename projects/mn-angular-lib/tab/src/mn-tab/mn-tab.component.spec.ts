@@ -26,6 +26,16 @@ function dataSource(labels: string[], defaultActive = 0): MnTabDataSource {
   };
 }
 
+/**
+ * Waits until the resize and mutation observers have delivered: a mutation record arrives as a
+ * microtask, and a ResizeObserver reports after layout in the next rendering frame.
+ */
+async function settleObservers(): Promise<void> {
+  for (let frame = 0; frame < 2; frame++) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+}
+
 describe('MnTabComponent', () => {
   let fixture: ComponentFixture<MnTabComponent>;
   let component: MnTabComponent;
@@ -225,7 +235,7 @@ describe('MnTabComponent', () => {
     expect(component.currentActive?.label).toBe('One');
   });
 
-  it('paints the edge fade when tabs arrive after init, without a resize or scroll event', () => {
+  it('paints the edge fade when tabs arrive after init, without a resize or scroll event', async () => {
     component.dataSource = dataSource([]);
     fixture.detectChanges();
     const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
@@ -248,11 +258,49 @@ describe('MnTabComponent', () => {
       tab.style.flex = '0 0 auto';
       tab.style.padding = '0 1rem';
     });
-    // A plain change-detection pass: the wrapper's box is unchanged, only its scrollable extent grew.
-    fixture.detectChanges();
+    // The wrapper's box is unchanged, only its scrollable extent grew: the observers on the tabs
+    // have to notice it, no resize or scroll event of the wrapper itself.
+    await settleObservers();
 
     expect(wrapper.scrollWidth).toBeGreaterThan(wrapper.clientWidth);
     expect(wrapper.style.maskImage).toContain('linear-gradient');
+  });
+
+  it('does not read layout on a plain change-detection pass', async () => {
+    component.dataSource = dataSource(['One', 'Two', 'Three']);
+    fixture.detectChanges();
+    await settleObservers();
+    const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
+    const scrollWidth = spyOnProperty(wrapper, 'scrollWidth').and.callThrough();
+
+    for (let pass = 0; pass < 5; pass++) {
+      fixture.componentRef.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+    }
+
+    expect(scrollWidth).not.toHaveBeenCalled();
+  });
+
+  it('re-evaluates the edge fade when a tab is removed', async () => {
+    component.dataSource = dataSource(['Eerste tabblad', 'Tweede tabblad', 'Derde tabblad']);
+    fixture.detectChanges();
+    const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
+    wrapper.style.width = '120px';
+    wrapper.style.overflowX = 'auto';
+    const row: HTMLElement = wrapper.querySelector('[role="tablist"]')!;
+    row.style.display = 'flex';
+    row.querySelectorAll<HTMLElement>('[role="tab"]').forEach((tab) => {
+      tab.style.whiteSpace = 'nowrap';
+      tab.style.flex = '0 0 auto';
+    });
+    await settleObservers();
+    expect(wrapper.style.maskImage).toContain('linear-gradient');
+
+    component.dataSource = dataSource(['A']);
+    fixture.detectChanges();
+    await settleObservers();
+
+    expect(wrapper.style.maskImage).toBe('');
   });
 
   describe('scroll chevrons', () => {
@@ -262,7 +310,7 @@ describe('MnTabComponent', () => {
      * @param labels - Tab labels to render.
      * @param width - Wrapper width in pixels.
      */
-    function renderBar(labels: string[], width: number): HTMLElement {
+    async function renderBar(labels: string[], width: number): Promise<HTMLElement> {
       component.dataSource = dataSource(labels);
       fixture.detectChanges();
       const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
@@ -275,6 +323,8 @@ describe('MnTabComponent', () => {
         tab.style.flex = '0 0 auto';
         tab.style.padding = '0 1rem';
       });
+      fixture.detectChanges();
+      await settleObservers();
       fixture.detectChanges();
       return wrapper;
     }
@@ -289,22 +339,22 @@ describe('MnTabComponent', () => {
 
     const LONG_LABELS = ['Eerste tabblad', 'Tweede tabblad', 'Derde tabblad', 'Vierde tabblad'];
 
-    it('renders no chevron when every tab fits', () => {
-      renderBar(['One', 'Two'], 800);
+    it('renders no chevron when every tab fits', async () => {
+      await renderBar(['One', 'Two'], 800);
 
       expect(chevron('start')).toBeNull();
       expect(chevron('end')).toBeNull();
     });
 
-    it('shows only the end chevron while the bar sits at its start', () => {
-      renderBar(LONG_LABELS, 120);
+    it('shows only the end chevron while the bar sits at its start', async () => {
+      await renderBar(LONG_LABELS, 120);
 
       expect(chevron('start')).toBeNull();
       expect(chevron('end')).not.toBeNull();
     });
 
-    it('swaps to the start chevron once the bar is scrolled to its end', () => {
-      const wrapper = renderBar(LONG_LABELS, 120);
+    it('swaps to the start chevron once the bar is scrolled to its end', async () => {
+      const wrapper = await renderBar(LONG_LABELS, 120);
 
       wrapper.scrollLeft = wrapper.scrollWidth;
       wrapper.dispatchEvent(new Event('scroll'));
@@ -314,8 +364,8 @@ describe('MnTabComponent', () => {
       expect(chevron('end')).toBeNull();
     });
 
-    it('scrolls most of a visible width towards the pressed edge', () => {
-      const wrapper = renderBar(LONG_LABELS, 120);
+    it('scrolls most of a visible width towards the pressed edge', async () => {
+      const wrapper = await renderBar(LONG_LABELS, 120);
       // scrollBy is overloaded; pin the options-object form the component calls.
       const scrollBy = spyOn(wrapper, 'scrollBy') as jasmine.Spy<(options: ScrollToOptions) => void>;
 
@@ -326,17 +376,17 @@ describe('MnTabComponent', () => {
       expect(scrollBy).toHaveBeenCalledWith(jasmine.objectContaining({ left: -90 }));
     });
 
-    it('keeps the chevrons out of the Tab order and the accessibility tree', () => {
-      renderBar(LONG_LABELS, 120);
+    it('keeps the chevrons out of the Tab order and the accessibility tree', async () => {
+      await renderBar(LONG_LABELS, 120);
       const end = chevron('end')!;
 
       expect(end.getAttribute('tabindex')).toBe('-1');
       expect(end.getAttribute('aria-hidden')).toBe('true');
     });
 
-    it('renders no chevron on a bar that is not scrollable', () => {
+    it('renders no chevron on a bar that is not scrollable', async () => {
       component.scrollable = false;
-      renderBar(LONG_LABELS, 120);
+      await renderBar(LONG_LABELS, 120);
 
       expect(chevron('start')).toBeNull();
       expect(chevron('end')).toBeNull();

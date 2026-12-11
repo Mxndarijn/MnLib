@@ -84,6 +84,33 @@ describe('mn-tour geometry', () => {
       expect(await waitForTourTarget('never', 60)).toBeNull();
     });
 
+    it('resolves as soon as a marker is set on an element already in the DOM', async () => {
+      const el = add('placeholder');
+      setTimeout(() => el.setAttribute('data-tour', 'renamed'), 20);
+      expect(await waitForTourTarget('renamed', 1000)).toBe(el);
+    });
+
+    it('still finds a marker that becomes rendered through a style change alone', async () => {
+      const el = add('revealed', false);
+      setTimeout(() => (el.style.cssText = 'width:10px;height:10px'), 20);
+      expect(await waitForTourTarget('revealed', 1000)).toBe(el);
+    });
+
+    it('does not re-query the document for attribute churn unrelated to markers', async () => {
+      const busy = add('busy');
+      const waiting = waitForTourTarget('late', 1000);
+      const query = spyOn(document, 'querySelectorAll').and.callThrough();
+      for (let i = 0; i < 20; i++) {
+        busy.setAttribute('data-frame', String(i));
+        busy.style.opacity = String(i / 20);
+        await Promise.resolve();
+      }
+      expect(query).not.toHaveBeenCalled();
+
+      add('late');
+      expect(await waiting).not.toBeNull();
+    });
+
     it('stops waiting when cancelled', async () => {
       let cancelled = false;
       setTimeout(() => (cancelled = true), 30);

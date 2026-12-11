@@ -1,4 +1,4 @@
-﻿import {
+import {
   AfterViewInit,
   ChangeDetectorRef,
   Component,
@@ -22,7 +22,7 @@ import {
   HourRow,
   resolveCalendarConfig,
 } from 'mn-angular-lib/calendar-core';
-import { CalendarDateFormatter } from 'mn-angular-lib/calendar-core';
+import { CALENDAR_DATE_FORMATTER, CalendarDateFormatter } from 'mn-angular-lib/calendar-core';
 import { DefaultCalendarDateFormatter } from 'mn-angular-lib/calendar-core';
 import { CalendarEventLayoutService } from 'mn-angular-lib/calendar-core';
 import { CalendarUtility } from 'mn-angular-lib/calendar-core';
@@ -31,8 +31,21 @@ import { MnLanguageService } from 'mn-angular-lib/core';
 
 /** Extended hour row with a pre-resolved display label. */
 type DisplayHourRow = {
+  /** Formatted hour label shown in the gutter. */
   hourLabel: string;
 } & HourRow;
+
+/** One rendered event segment with its grid placement resolved ahead of change detection. */
+type DayEventLayout = {
+  /** Stable `@for` key: the event id plus the segment start (split segments share an id). */
+  key: string;
+  /** The (possibly split) event segment handed to the renderer. */
+  event: CalendarEvent;
+  /** CSS `grid-row` value. */
+  gridRow: string;
+  /** CSS `grid-column` value. */
+  gridColumn: string;
+};
 
 /**
  * Day grid view showing a single day with half-hour time slots.
@@ -97,6 +110,8 @@ export class CalendarDayComponent implements OnInit, AfterViewInit, OnDestroy {
 
   hourRows: DisplayHourRow[] = [];
   displayEvents: CalendarEvent[] = [];
+  /** {@link displayEvents} with their grid placement precomputed, as the template renders them. */
+  eventLayouts: DayEventLayout[] = [];
   totalRows = 0;
   totalColumns = 1;
   currentTimeRow = 0;
@@ -107,13 +122,12 @@ export class CalendarDayComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private events: CalendarEvent[] = [];
   private destroy$ = new Subject<void>();
-  private formatter: CalendarDateFormatter;
+  /** Date formatter; the consumer's {@link CALENDAR_DATE_FORMATTER} when provided. */
+  private readonly formatter: CalendarDateFormatter =
+    inject<CalendarDateFormatter | null>(CALENDAR_DATE_FORMATTER, { optional: true }) ??
+    new DefaultCalendarDateFormatter();
   private resolvedConfig!: CalendarConfig;
   private currentTimeInterval?: ReturnType<typeof setInterval>;
-
-  constructor() {
-    this.formatter = new DefaultCalendarDateFormatter();
-  }
 
   ngOnInit() {
     this.resolvedConfig = this.config
@@ -197,16 +211,6 @@ export class CalendarDayComponent implements OnInit, AfterViewInit, OnDestroy {
     this.eventClicked.emit(event);
   }
 
-  /** trackBy for hour rows. */
-  trackByHour(_index: number, row: DisplayHourRow): number {
-    return row.hour;
-  }
-
-  /** trackBy for events. */
-  trackByEvent(_index: number, event: CalendarEvent): string {
-    return event.id;
-  }
-
   private async buildHourRows() {
     const hours = this.resolvedConfig.endHour - this.resolvedConfig.startHour;
     this.totalRows = hours * 2;
@@ -264,6 +268,13 @@ export class CalendarDayComponent implements OnInit, AfterViewInit, OnDestroy {
       (max, e) => Math.max(max, (e.column ?? 0) + (e.width ?? 1)),
       1,
     );
+
+    this.eventLayouts = this.displayEvents.map((event) => ({
+      key: `${event.id}|${event.startTime.getTime()}`,
+      event,
+      gridRow: this.getEventRow(event),
+      gridColumn: this.getEventColumn(event),
+    }));
   }
 
   /**

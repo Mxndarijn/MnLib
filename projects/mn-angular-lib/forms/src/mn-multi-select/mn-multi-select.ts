@@ -1,12 +1,18 @@
 import { anchoredPanelPlacement } from '../shared/anchored-panel-placement';
 import { scrollOptionIntoView, stepEnabledIndex } from '../shared/listbox-navigation';
 import {
+  MnBodyScrollLock,
+  MnOverlayListeners,
+  MnTriggerWatcher,
+  portalToBody,
+} from '../shared/overlay';
+import { MnKeyedMemo } from '../shared/keyed-memo';
+import {
   afterNextRender,
   ChangeDetectorRef,
   Component,
   DestroyRef,
   ElementRef,
-  HostListener,
   inject,
   InjectionToken,
   Injector,
@@ -122,8 +128,35 @@ export class MnMultiSelect implements OnInit {
   /** The listener registered on `sheetMedia`, retained for teardown. */
   private sheetMediaListener: ((event: MediaQueryListEvent) => void) | null = null;
 
-  /** `document.body`'s inline `overflow` before the sheet locked it, restored on close. */
-  private previousBodyOverflow: string | null = null;
+  /** Freezes the page behind an open sheet, restoring its previous `overflow` on close. */
+  private readonly scrollLock = new MnBodyScrollLock(this.renderer);
+
+  /**
+   * The document click, Escape, window scroll and resize listeners, installed only while the
+   * panel is open so a closed multi-select costs a zoneless app no tick per page event.
+   */
+  private readonly overlayListeners = new MnOverlayListeners(
+    this.renderer,
+    {
+      click: (event) => this.onDocumentClick(event),
+      escape: () => this.onEscape(),
+      scrollOrResize: () => this.onWindowScrollOrResize(),
+    },
+    this.destroyRef,
+  );
+
+  /** Remembers `errorMessages` while the errors and the message sources are unchanged. */
+  private readonly errorMessagesMemo = new MnKeyedMemo<string[]>();
+
+  /**
+   * The selection derived from `selectedValues` and `props.options`: a Set for O(1)
+   * `isSelected` and the selected options in option order. Several template bindings read it on
+   * every check, so it is rebuilt only when either array (or its length) changes.
+   */
+  private readonly selectionMemo = new MnKeyedMemo<{
+    values: Set<unknown>;
+    options: MnMultiSelectOption[];
+  }>();
 
   /**
    * The sheet's height (px) captured the moment it opened, before any search. Re-applied
@@ -135,17 +168,11 @@ export class MnMultiSelect implements OnInit {
   /**
    * Watches the trigger while the panel is open. The panel lives in `document.body`,
    * so it survives its own trigger being hidden by an ancestor — e.g. a wizard step
-   * or a tab that is switched away with `display: none` instead of being destroyed.
-   * When the trigger stops being visible the panel must go with it.
+   * or a tab that is switched away with `display: none` instead of being destroyed —
+   * and `window:scroll` never fires for an inner scroller (a modal body, a scrollable
+   * card) moving under it. Either closes the panel.
    */
-  private visibilityObserver: IntersectionObserver | null = null;
-
-  /**
-   * Capture-phase scroll listener installed while open. `window:scroll` only fires for
-   * the document scroller, so scrolling an inner container (a modal body, a scrollable
-   * card) used to leave the portalled panel floating at its stale coordinates.
-   */
-  private scrollCapture: ((event: Event) => void) | null = null;
+  private readonly triggerWatcher = new MnTriggerWatcher();
   /** The bottom-sheet host, for outside-click tests. The sheet owns its own placement. */
   private sheetHost: HTMLElement | null = null;
 
@@ -159,7 +186,7 @@ export class MnMultiSelect implements OnInit {
    */
   @ViewChild('dropdown', { static: false })
   set dropdownRef(ref: ElementRef<HTMLElement> | undefined) {
-    this.movedPanel = this.portal(ref?.nativeElement ?? null, this.movedPanel);
+    this.movedPanel = portalToBody(this.renderer, ref?.nativeElement ?? null, this.movedPanel);
   }
 
   /**
@@ -168,7 +195,7 @@ export class MnMultiSelect implements OnInit {
    */
   @ViewChild('shield', { static: false })
   set shieldRef(ref: ElementRef<HTMLElement> | undefined) {
-    this.movedShield = this.portal(ref?.nativeElement ?? null, this.movedShield);
+    this.movedShield = portalToBody(this.renderer, ref?.nativeElement ?? null, this.movedShield);
   }
 
   /** Currently selected values */
@@ -278,12 +305,12 @@ export class MnMultiSelect implements OnInit {
     });
     this.destroyRef.onDestroy(() => {
       sub.unsubscribe();
-      this.stopWatchingTrigger();
+      this.triggerWatcher.stop();
       this.stopWatchingViewport();
-      this.unlockBodyScroll();
+      this.scrollLock.unlock();
       // Guarantee the portalled elements never outlive the component.
-      this.movedPanel = this.portal(null, this.movedPanel);
-      this.movedShield = this.portal(null, this.movedShield);
+      this.movedPanel = portalToBody(this.renderer, null, this.movedPanel);
+      this.movedShield = portalToBody(this.renderer, null, this.movedShield);
       this.sheetHost = null;
     });
   }
@@ -311,6 +338,8 @@ export class MnMultiSelect implements OnInit {
 
   writeValue(val: unknown): void {
     this.selectedValues = Array.isArray(val) ? val : [];
+    // The forms API may hand back the same array it was given earlier, changed in place.
+    this.selectionMemo.clear();
     // The forms API writes in from outside (setValue, reset, patch); nothing marks
     // this view for it.
     this.cdr.markForCheck();
@@ -343,14 +372,19 @@ export class MnMultiSelect implements OnInit {
     // open the panel without an event, and under OnPush nothing else marks this view.
     this.isOpen = true;
     this.cdr.markForCheck();
+    this.overlayListeners.attach();
     if (this.isSheet) {
       // A sheet is anchored to the viewport, so it needs no trigger tracking — only a
       // scroll lock so the page behind it stays put while the list is scrolled.
-      this.lockBodyScroll();
+      this.scrollLock.lock();
       return;
     }
     this.updateDropdownPosition();
-    this.startWatchingTrigger();
+    this.triggerWatcher.start(this.triggerRef?.nativeElement, () => this.movedPanel, () => {
+      this.close();
+      // The watcher fires outside Angular, so a zoneless app needs an explicit nudge.
+      this.cdr.markForCheck();
+    });
   }
 
   /**
@@ -392,7 +426,11 @@ export class MnMultiSelect implements OnInit {
     this.close();
   }
 
-  @HostListener('document:click', ['$event'])
+  /**
+   * Closes the panel on a click outside the multi-select, its portalled panel and its sheet.
+   * Listens only while open (see `overlayListeners`).
+   * @param event - The document click.
+   */
   onDocumentClick(event: Event): void {
     const target = event.target as Node | null;
     // The panel lives at the body root once open, so it is not a descendant of the
@@ -434,8 +472,7 @@ export class MnMultiSelect implements OnInit {
     });
   }
 
-  /** Closes the dropdown on Escape for keyboard accessibility. */
-  @HostListener('document:keydown.escape')
+  /** Closes the dropdown on Escape for keyboard accessibility. Listens only while open. */
   onEscape(): void {
     this.close();
   }
@@ -446,10 +483,9 @@ export class MnMultiSelect implements OnInit {
    * Skipped for a sheet: it is anchored to the viewport, not to the trigger, so it has
    * no stale position to escape. Crucially, opening the soft keyboard fires a `resize`
    * on Android — closing on that would dismiss the sheet the instant search is focused.
-   * A genuine layout switch is handled by the `matchMedia` listener instead.
+   * A genuine layout switch is handled by the `matchMedia` listener instead. Listens only
+   * while open.
    */
-  @HostListener('window:scroll', [])
-  @HostListener('window:resize', [])
   onWindowScrollOrResize(): void {
     if (this.isSheet) return;
     this.close();
@@ -466,29 +502,9 @@ export class MnMultiSelect implements OnInit {
     this.cdr.markForCheck();
     this.searchTerm = '';
     this.activeIndex = -1;
-    this.stopWatchingTrigger();
-    this.unlockBodyScroll();
-  }
-
-  /**
-   * Freezes the page behind an open sheet. The previous inline value is captured and
-   * restored verbatim so a surrounding modal that set its own lock is left intact.
-   */
-  private lockBodyScroll(): void {
-    if (this.previousBodyOverflow !== null) return;
-    this.previousBodyOverflow = document.body.style.overflow;
-    this.renderer.setStyle(document.body, 'overflow', 'hidden');
-  }
-
-  /** Restores the pre-lock `overflow`. Idempotent. */
-  private unlockBodyScroll(): void {
-    if (this.previousBodyOverflow === null) return;
-    if (this.previousBodyOverflow) {
-      this.renderer.setStyle(document.body, 'overflow', this.previousBodyOverflow);
-    } else {
-      this.renderer.removeStyle(document.body, 'overflow');
-    }
-    this.previousBodyOverflow = null;
+    this.overlayListeners.detach();
+    this.triggerWatcher.stop();
+    this.scrollLock.unlock();
   }
 
   /**
@@ -503,76 +519,6 @@ export class MnMultiSelect implements OnInit {
       left: `${rect.left}px`,
       width: `${rect.width}px`,
     };
-  }
-
-  /**
-   * Starts the open-only watchers: an `IntersectionObserver` on the trigger (closes the
-   * panel as soon as the trigger stops being rendered/visible) and a capture-phase
-   * `scroll` listener (closes it when any ancestor scroller moves under it). Scrolls
-   * that originate inside the panel's own option list are ignored.
-   */
-  private startWatchingTrigger(): void {
-    this.stopWatchingTrigger();
-
-    const trigger = this.triggerRef?.nativeElement;
-    if (trigger && typeof IntersectionObserver !== 'undefined') {
-      this.visibilityObserver = new IntersectionObserver((entries) => {
-        if (!entries.some((entry) => !entry.isIntersecting)) return;
-        this.close();
-        // The observer fires outside Angular, so a zoneless app needs an explicit nudge.
-        this.cdr.markForCheck();
-      });
-      this.visibilityObserver.observe(trigger);
-    }
-
-    this.scrollCapture = (event: Event) => {
-      const target = event.target as Node | null;
-      if (
-        target &&
-        this.movedPanel &&
-        (this.movedPanel === target || this.movedPanel.contains(target))
-      ) {
-        return;
-      }
-      this.close();
-      this.cdr.markForCheck();
-    };
-    document.addEventListener('scroll', this.scrollCapture, true);
-  }
-
-  /**
-   * Move an overlay element to `document.body` when it appears, and detach it when the
-   * query clears. Appending to the body root makes the element immune to ancestor
-   * `transform`/`filter`/`will-change`, so `position: fixed` anchors to the viewport —
-   * without this the panel lands mid-screen (and breaks outright on iOS).
-   *
-   * Returns the element now portalled, so the caller can store it. Idempotent and safe
-   * to call with `null`.
-   */
-  private portal(el: HTMLElement | null, current: HTMLElement | null): HTMLElement | null {
-    if (el) {
-      if (current === el) return current;
-      this.renderer.appendChild(document.body, el);
-      return el;
-    }
-    if (current) {
-      // Angular's view teardown may already have removed it; only detach if still attached.
-      const parent = current.parentNode;
-      if (parent) {
-        this.renderer.removeChild(parent, current);
-      }
-    }
-    return null;
-  }
-
-  /** Tears down the watchers installed by `startWatchingTrigger`. Idempotent. */
-  private stopWatchingTrigger(): void {
-    this.visibilityObserver?.disconnect();
-    this.visibilityObserver = null;
-    if (this.scrollCapture) {
-      document.removeEventListener('scroll', this.scrollCapture, true);
-      this.scrollCapture = null;
-    }
   }
 
   toggleOption(option: MnMultiSelectOption): void {
@@ -596,8 +542,14 @@ export class MnMultiSelect implements OnInit {
     this.onChange(this.selectedValues);
   }
 
+  /**
+   * Whether an option is selected. O(1) against the memoised selection Set, since the template
+   * asks once per option row on every check.
+   * @param option - The option.
+   * @returns True when its value is in the selection.
+   */
   isSelected(option: MnMultiSelectOption): boolean {
-    return this.selectedValues.includes(option.value);
+    return this.selection.values.has(option.value);
   }
 
   isMaxReached(option: MnMultiSelectOption): boolean {
@@ -744,8 +696,23 @@ export class MnMultiSelect implements OnInit {
     return this.props.options.filter((o) => o.label.toLowerCase().includes(lower));
   }
 
+  /**
+   * The selected options, in option order. Memoised: the same array comes back until
+   * `selectedValues` or `props.options` changes, so the several bindings reading it per check
+   * share one computation.
+   */
   get selectedOptions(): MnMultiSelectOption[] {
-    return this.props.options.filter((o) => this.selectedValues.includes(o.value));
+    return this.selection.options;
+  }
+
+  /** The memoised selection Set and selected options, rebuilt when either input array changes. */
+  private get selection(): { values: Set<unknown>; options: MnMultiSelectOption[] } {
+    const values = this.selectedValues;
+    const options = this.props.options;
+    return this.selectionMemo.get([values, values.length, options, options.length], () => {
+      const set = new Set(values);
+      return { values: set, options: options.filter((o) => set.has(o.value)) };
+    });
   }
 
   // ========== Collapse Summary ==========
@@ -932,10 +899,25 @@ export class MnMultiSelect implements OnInit {
     return msgDef;
   }
 
+  /**
+   * Every current error's message. Memoised: the same array comes back while the control's
+   * errors and every message source are unchanged, so the template's `@for` has nothing to redo.
+   */
   get errorMessages(): string[] {
-    const errors = this.control?.errors;
-    if (!errors) return [];
-    return Object.keys(errors).map((key) => this.resolveErrorMessageForKey(key, errors));
+    const errors = this.control?.errors ?? null;
+    return this.errorMessagesMemo.get(
+      [
+        errors,
+        this.props.errorMessages,
+        this.props.useBuiltInErrorMessages,
+        this.props.defaultErrorMessage,
+        this.uiConfig,
+      ],
+      () =>
+        errors
+          ? Object.keys(errors).map((key) => this.resolveErrorMessageForKey(key, errors))
+          : [],
+    );
   }
 
   get errorMessage(): string | null {

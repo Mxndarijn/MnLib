@@ -105,4 +105,50 @@ describe('MnAlertStore', () => {
     sub.unsubscribe();
     store.clear();
   }));
+  describe('pausing the auto-dismiss', () => {
+    /** Whether the alert is still in the list right now (synchronous read). */
+    function present(id: string): boolean {
+      let found = false;
+      store.alerts$.pipe(take(1)).subscribe(list => (found = list.some(a => a.id === id)));
+      return found;
+    }
+
+    it('holds an alert past its lifetime while paused', fakeAsync(() => {
+      const id = store.show({title: 'Read me', kind: 'info', duration: 1000});
+      tick(400);
+      store.pause(id);
+
+      tick(5000);
+      expect(present(id)).toBeTrue();
+      store.clear();
+    }));
+
+    it('resumes with the time that was left, not a full restart', fakeAsync(() => {
+      const id = store.show({title: 'Read me', kind: 'info', duration: 1000});
+      tick(400);
+      store.pause(id);
+      tick(3000);
+      store.resume(id);
+
+      tick(599);
+      expect(present(id)).toBeTrue();
+      tick(1);
+      expect(present(id)).toBeFalse();
+    }));
+
+    it('treats a repeated pause or resume as a no-op', fakeAsync(() => {
+      const id = store.show({title: 'Read me', kind: 'info', duration: 1000});
+      store.resume(id); // not paused: must not start a second timer
+      tick(300);
+      store.pause(id);
+      store.pause(id);
+      store.resume(id);
+      store.resume(id);
+
+      tick(699);
+      expect(present(id)).toBeTrue();
+      tick(1);
+      expect(present(id)).toBeFalse();
+    }));
+  });
 });

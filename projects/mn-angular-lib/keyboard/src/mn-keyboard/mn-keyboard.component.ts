@@ -26,6 +26,26 @@ const ACCENT_ROWS: readonly string[][] = [
   ['ü', 'û', 'í', 'ì', 'ï', 'î', 'ç'],
 ];
 
+/**
+ * Upper-cases every key of a set of rows.
+ * @param rows - The lower-case rows.
+ */
+function upperRows(rows: readonly string[][]): readonly string[][] {
+  return rows.map((row) => row.map((key) => key.toUpperCase()));
+}
+
+/** {@link ALPHA_ROWS} upper-cased, built once so a shifted keyboard hands out the same array. */
+const ALPHA_ROWS_UPPER = upperRows(ALPHA_ROWS);
+
+/** {@link ACCENT_ROWS} upper-cased, built once for the same reason. */
+const ACCENT_ROWS_UPPER = upperRows(ACCENT_ROWS);
+
+/** Digits above the lower-case letters: the alphanumeric layout. */
+const ALPHANUMERIC_ROWS: readonly string[][] = [[...DIGIT_ROW], ...ALPHA_ROWS];
+
+/** Digits above the upper-case letters: the shifted alphanumeric layout. */
+const ALPHANUMERIC_ROWS_UPPER: readonly string[][] = [[...DIGIT_ROW], ...ALPHA_ROWS_UPPER];
+
 /** Punctuation allowed in names: apostrophe and hyphen. */
 const SYMBOL_KEYS: readonly string[] = ["'", '-'];
 
@@ -114,15 +134,19 @@ export class MnKeyboard {
     return `mn-keyboard mn-keyboard-${this.layout}`;
   }
 
-  /** The character rows to render, driven by {@link layout}. */
+  /**
+   * The character rows to render, driven by {@link layout} and {@link uppercase}. Every
+   * combination is a module constant, so each check returns the same array and the template's
+   * `@for` has nothing to diff.
+   */
   get rows(): readonly string[][] {
     if (this.layout === 'numeric') {
       return NUMERIC_ROWS;
     }
-    const letters = this.uppercase
-      ? ALPHA_ROWS.map((row) => row.map((key) => key.toUpperCase()))
-      : ALPHA_ROWS;
-    return this.layout === 'alpha' ? letters : [[...DIGIT_ROW], ...letters];
+    if (this.layout === 'alpha') {
+      return this.uppercase ? ALPHA_ROWS_UPPER : ALPHA_ROWS;
+    }
+    return this.uppercase ? ALPHANUMERIC_ROWS_UPPER : ALPHANUMERIC_ROWS;
   }
 
   /** Whether the accent page is open. */
@@ -133,11 +157,9 @@ export class MnKeyboard {
     return this.layout !== 'numeric';
   }
 
-  /** The accent rows, cased like the letters. */
+  /** The accent rows, cased like the letters; a module constant per case. */
   get accentRows(): readonly string[][] {
-    return this.uppercase
-      ? ACCENT_ROWS.map((row) => row.map((key) => key.toUpperCase()))
-      : ACCENT_ROWS;
+    return this.uppercase ? ACCENT_ROWS_UPPER : ACCENT_ROWS;
   }
 
   /** The apostrophe and hyphen keys. */

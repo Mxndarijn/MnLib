@@ -1,12 +1,4 @@
-import {
-  Component,
-  HostBinding,
-  Input,
-  OnChanges,
-  OnInit,
-  inject,
-  ElementRef,
-} from '@angular/core';
+import { Component, computed, ElementRef, inject, input, OnChanges, OnInit } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { MnIconTypes } from './mn-iconTypes';
 import { mnIconVariants } from './mn-iconVariants';
@@ -16,28 +8,35 @@ import { MN_ICON_MAP } from './mn-icon-map';
   selector: 'mn-icon',
   standalone: true,
   templateUrl: './mn-icon.html',
+  host: { '[class]': 'hostClasses()' },
 })
 export class MnIcon implements OnChanges, OnInit {
-  @Input() data: Partial<MnIconTypes> = {};
+  /** Name, size and colour of the icon; `null`/`undefined` count as `{}`. */
+  readonly data = input<Partial<MnIconTypes>, Partial<MnIconTypes> | null | undefined>({}, {
+    transform: (value) => value ?? {},
+  });
 
+  /** Marks the SVG markup as trusted for `innerHTML`. */
   private sanitizer = inject(DomSanitizer);
+
+  /** The host element, read for an `mnIcon<Name>` attribute. */
   private el = inject(ElementRef);
 
+  /** The sized, sanitised SVG markup rendered into the template. */
   svgContent: SafeHtml = '';
 
+  /** Edge length of the icon in pixels; 24 unless {@link data} sets a size. */
   get iconSize(): number {
-    return this.data.size ?? 24;
+    return this.data().size ?? 24;
   }
 
-  @HostBinding('class')
-  get hostClasses(): string {
-    return mnIconVariants({
-      color: this.data.color,
-    });
-  }
+  /** The host's colour classes, recomputed only when {@link data} changes. */
+  protected readonly hostClasses = computed(() => mnIconVariants({ color: this.data().color }));
 
+  /** Icon name resolved from an `mnIcon<Name>` host attribute, if any. */
   private resolvedName: string | null = null;
 
+  /** Resolves the icon named by an `mnIcon<Name>` attribute, then renders it. */
   ngOnInit(): void {
     const attrs = this.el.nativeElement.attributes;
     for (const item of Array.from<Attr>(attrs)) {
@@ -56,12 +55,14 @@ export class MnIcon implements OnChanges, OnInit {
     this.updateContent();
   }
 
+  /** Re-renders the SVG whenever {@link data} changes. */
   ngOnChanges(): void {
     this.updateContent();
   }
 
+  /** Builds {@link svgContent} for the current name and size. */
   private updateContent(): void {
-    const name = this.data.name ?? this.resolvedName;
+    const name = this.data().name ?? this.resolvedName;
     if (name) {
       const raw = MN_ICON_MAP[name];
       if (raw) {

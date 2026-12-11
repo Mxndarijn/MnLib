@@ -1,5 +1,6 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
@@ -242,5 +243,21 @@ describe('MnBreadcrumbs', () => {
     host.data = { items: [], backLabel: 'Overzicht' };
     fixture.detectChanges();
     expect(backControl()!.textContent!.trim()).toBe('Overzicht');
+  });
+
+  it('resolves its classes once per configuration, not on every change-detection pass', () => {
+    host.data = { items: [{ label: 'Home', href: '/' }, { label: 'Current' }] };
+    fixture.detectChanges();
+    const instance: MnBreadcrumbs = fixture.debugElement.query(
+      By.directive(MnBreadcrumbs),
+    ).componentInstance;
+    const first = instance['classes']();
+
+    for (let pass = 0; pass < 5; pass++) fixture.detectChanges();
+    expect(instance['classes']()).toBe(first);
+
+    host.data = { items: [{ label: 'Current' }] };
+    fixture.detectChanges();
+    expect(instance['classes']()).not.toBe(first);
   });
 });

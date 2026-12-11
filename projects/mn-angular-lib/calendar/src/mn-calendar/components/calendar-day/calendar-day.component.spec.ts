@@ -3,8 +3,14 @@ import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testin
 import { By } from '@angular/platform-browser';
 import { BehaviorSubject } from 'rxjs';
 import { CalendarDayComponent } from './calendar-day.component';
-import { CalendarEvent } from 'mn-angular-lib/calendar-core';
-import { resolveCalendarConfig } from 'mn-angular-lib/calendar-core';
+import {
+  CALENDAR_DATE_FORMATTER,
+  CalendarDateFormatter,
+  CalendarEvent,
+  DefaultCalendarDateFormatter,
+  resolveCalendarConfig,
+} from 'mn-angular-lib/calendar-core';
+import { CalendarEventDefaultComponent } from '../calendar-event-default/calendar-event-default.component';
 
 /**
  * Short host so a 07–22 day grid (30 × 1.5rem rows) must scroll vertically
@@ -156,5 +162,68 @@ describe('CalendarDayComponent vertical scroll (R7QVk8rz / G6pB4jWN)', () => {
     tick();
 
     expect(el.scrollTop).toBe(10);
+  }));
+});
+
+/** A formatter whose labels are recognisably not the default `Intl` output. */
+function markerFormatter(): CalendarDateFormatter {
+  const base = new DefaultCalendarDateFormatter();
+  return {
+    formatTimeI: (hour: number) => Promise.resolve(`H${hour}`),
+    formatTime: (date: Date | undefined) => Promise.resolve(date ? `T${date.getHours()}` : ''),
+    formatDateTime: (date: Date) => base.formatDateTime(date),
+    formatDate: (date: Date) => base.formatDate(date),
+    formatDateForFormControl: (date: Date) => base.formatDateForFormControl(date),
+    isSameDay: (a: Date, b: Date) => base.isSameDay(a, b),
+    formatMonthName: (date: Date) => base.formatMonthName(date),
+  };
+}
+
+describe('CalendarDayComponent rendering', () => {
+  let fixture: ComponentFixture<HostComponent>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [HostComponent],
+      providers: [{ provide: CALENDAR_DATE_FORMATTER, useFactory: markerFormatter }],
+    }).compileComponents();
+    fixture = TestBed.createComponent(HostComponent);
+  });
+
+  const ev = (id: string, h: number): CalendarEvent => ({
+    id,
+    title: id,
+    description: '',
+    startTime: new Date(2026, 10, 3, h, 0, 0),
+    endTime: new Date(2026, 10, 3, h + 1, 0, 0),
+    color: { id: 'blue', colorName: 'Blue', primaryColor: '#3366ff', secondaryColor: '#e8eeff' },
+  });
+
+  it('labels the hour gutter through the CALENDAR_DATE_FORMATTER token', fakeAsync(() => {
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('H7');
+    expect(fixture.nativeElement.textContent).toContain('H21');
+  }));
+
+  it('updates the rendered event in place when the same event is re-emitted', fakeAsync(() => {
+    fixture.componentInstance.events$.next([ev('a', 9)]);
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+    const first = fixture.debugElement.query(By.directive(CalendarEventDefaultComponent)).componentInstance;
+
+    // The host re-emits its list: the view splits it into fresh `{...event}` copies.
+    fixture.componentInstance.events$.next([{ ...ev('a', 9), title: 'Renamed' }]);
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+
+    const renderers = fixture.debugElement.queryAll(By.directive(CalendarEventDefaultComponent));
+    expect(renderers.length).toBe(1);
+    expect(renderers[0].componentInstance).toBe(first);
+    expect(fixture.nativeElement.textContent).toContain('Renamed');
   }));
 });

@@ -2,7 +2,9 @@ import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { By } from '@angular/platform-browser';
 import { LucideCalendarDays, LucideList } from '@lucide/angular';
+import { MnButton } from 'mn-angular-lib/button';
 
 import { MnSegmented } from './mn-segmented';
 import { MnSegmentedDataSource } from './mn-segmentedTypes';
@@ -181,5 +183,27 @@ describe('MnSegmented', () => {
     // never truncated by a parent that sized itself to the track.
     expect(segments()[0].className).not.toContain('min-w-0');
     expect(group().className).toContain('w-full');
+  });
+
+  it('hands each segment button the same data object while nothing about it changed', () => {
+    /** The `data` each segment's mnButton currently holds. */
+    const buttonData = (): unknown[] =>
+      fixture.debugElement
+        .queryAll(By.directive(MnButton))
+        .map((debug) => (debug.componentInstance as MnButton).data());
+    const before = buttonData();
+
+    for (let pass = 0; pass < 5; pass++) fixture.detectChanges();
+    const after = buttonData();
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+
+    host.value = 'calendar';
+    fixture.detectChanges();
+    const switched = buttonData();
+    expect(switched[0]).not.toBe(before[0]);
+    expect(switched[1]).not.toBe(before[1]);
+    // The configurations swap: the newly active segment gets the object the old one had.
+    expect(switched[1]).toBe(before[0]);
   });
 });

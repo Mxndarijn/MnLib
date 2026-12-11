@@ -468,11 +468,6 @@ export class MnDateSelectorBar implements OnInit {
     }
   }
 
-  /** trackBy key for day tiles. */
-  trackByTile(_index: number, tile: DayTile): number {
-    return tile.date.getTime();
-  }
-
   /**
    * Moves the strip by `pages` of whatever it is currently showing. Paging by the
    * visible count is what keeps a full week Monday-aligned — seven days forward

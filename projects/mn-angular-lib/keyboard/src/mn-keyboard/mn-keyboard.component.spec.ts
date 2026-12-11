@@ -206,4 +206,16 @@ describe('MnKeyboard', () => {
     expect(fixture.nativeElement.querySelector('.mn-keyboard-key-shift')).toBeNull();
     expect(fixture.nativeElement.querySelector('.mn-keyboard-key-symbol')).toBeNull();
   });
+
+  it('hands out the same rows on every check while shift and layout stay put', () => {
+    component.uppercase = true;
+
+    expect(component.rows).toBe(component.rows);
+    expect(component.accentRows).toBe(component.accentRows);
+    expect(component.rows[0][0]).toBe('1');
+    expect(component.rows[1][0]).toBe('Q');
+
+    component.uppercase = false;
+    expect(component.rows[1][0]).toBe('q');
+  });
 });

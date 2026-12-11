@@ -80,6 +80,11 @@
   animation-fill-mode: forwards;
 }
 
+/* Hover or focus holds the auto-dismiss; the bar freezes with it so it keeps telling the truth. */
+.mn-alert-item.paused .mn-alert-progress-bar {
+  animation-play-state: paused;
+}
+
 @keyframes mn-alert-countdown {
   from {
     transform: scaleX(1);

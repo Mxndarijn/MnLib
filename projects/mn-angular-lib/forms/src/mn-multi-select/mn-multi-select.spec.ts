@@ -1139,3 +1139,207 @@ describe('MnMultiSelect remove label', () => {
     expect(component.removeOptionLabel({ label: 'Alpha', value: 'a' })).toBe('Alpha verwijderen');
   });
 });
+
+/** The event types of the open-only dismissal listeners. */
+const DISMISS_TYPES = ['click', 'keydown', 'scroll', 'resize'];
+
+/** One dismissal-type `addEventListener`/`removeEventListener` call on `document` or `window`. */
+type GlobalListenerCall = { target: 'document' | 'window'; type: string; listener: unknown };
+
+/**
+ * Records every dismissal-type listener added to or removed from `document` and `window` from now
+ * on, still installing and removing them for real.
+ * @returns The calls seen so far, live.
+ */
+function trackGlobalListeners(): { added: GlobalListenerCall[]; removed: GlobalListenerCall[] } {
+  const added: GlobalListenerCall[] = [];
+  const removed: GlobalListenerCall[] = [];
+  const targets: ['document' | 'window', EventTarget][] = [
+    ['document', document],
+    ['window', window],
+  ];
+  for (const [name, target] of targets) {
+    const add = target.addEventListener.bind(target);
+    const remove = target.removeEventListener.bind(target);
+    spyOn(target, 'addEventListener').and.callFake(
+      (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
+        if (DISMISS_TYPES.includes(type)) added.push({ target: name, type, listener });
+        add(type, listener, options as AddEventListenerOptions);
+      },
+    );
+    spyOn(target, 'removeEventListener').and.callFake(
+      (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
+        if (DISMISS_TYPES.includes(type)) removed.push({ target: name, type, listener });
+        remove(type, listener, options as EventListenerOptions);
+      },
+    );
+  }
+  return { added, removed };
+}
+
+/**
+ * Whether every listener in `added` was removed again with the same target, type and function.
+ * @param calls - The tracked calls.
+ * @returns True when nothing is left installed.
+ */
+function allRemoved(calls: { added: GlobalListenerCall[]; removed: GlobalListenerCall[] }): boolean {
+  return calls.added.every((a) =>
+    calls.removed.some((r) => r.target === a.target && r.type === a.type && r.listener === a.listener),
+  );
+}
+
+/**
+ * The document click, Escape and window scroll/resize listeners exist only while the panel is
+ * open. As host listeners they lived for the component's whole life, and in a zoneless app every
+ * one of those events then marked the view and ticked the app, open or not.
+ */
+describe('MnMultiSelect (open-only global listeners)', () => {
+  let fixture: ComponentFixture<HostComponent>;
+  let component: MnMultiSelect;
+  let calls: { added: GlobalListenerCall[]; removed: GlobalListenerCall[] };
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [HostComponent],
+      providers: [
+        { provide: MnConfigService, useValue: configStub },
+        { provide: MnLanguageService, useValue: languageStub },
+      ],
+    }).compileComponents();
+
+    // Installed before the component exists, so a listener added at creation would show.
+    calls = trackGlobalListeners();
+    fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+    component = fixture.debugElement.query(By.directive(MnMultiSelect)).componentInstance;
+  });
+
+  afterEach(() => {
+    document.getElementById('test-ms-listbox')?.remove();
+    document.getElementById('test-ms-shield')?.remove();
+  });
+
+  it('adds no document or window listener while closed', () => {
+    const onClick = spyOn(component, 'onDocumentClick').and.callThrough();
+    const onEscape = spyOn(component, 'onEscape').and.callThrough();
+
+    document.body.click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    window.dispatchEvent(new Event('scroll'));
+
+    expect(calls.added).toEqual([]);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onEscape).not.toHaveBeenCalled();
+  });
+
+  it('listens while open and closes on an outside click', () => {
+    component.toggle();
+    fixture.detectChanges();
+
+    const installed = calls.added.map((c) => `${c.target}:${c.type}`);
+    expect(installed).toContain('document:click');
+    expect(installed).toContain('document:keydown');
+    expect(installed).toContain('window:scroll');
+    expect(installed).toContain('window:resize');
+
+    document.body.click();
+    fixture.detectChanges();
+
+    expect(component.isOpen).toBeFalse();
+  });
+
+  it('closes on Escape while open', () => {
+    component.toggle();
+    fixture.detectChanges();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+
+    expect(component.isOpen).toBeFalse();
+  });
+
+  it('removes every listener on close', () => {
+    component.toggle();
+    fixture.detectChanges();
+    component.close();
+
+    expect(calls.added.length).toBeGreaterThan(0);
+    expect(allRemoved(calls)).toBeTrue();
+
+    const onClick = spyOn(component, 'onDocumentClick');
+    document.body.click();
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('removes every listener when destroyed while open', () => {
+    component.toggle();
+    fixture.detectChanges();
+
+    fixture.destroy();
+
+    expect(allRemoved(calls)).toBeTrue();
+  });
+});
+
+describe('MnMultiSelect (memoised selection and errors)', () => {
+  let fixture: ComponentFixture<HostComponent>;
+  let component: MnMultiSelect;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [HostComponent],
+      providers: [
+        { provide: MnConfigService, useValue: configStub },
+        { provide: MnLanguageService, useValue: languageStub },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+    component = fixture.debugElement.query(By.directive(MnMultiSelect)).componentInstance;
+  });
+
+  it('hands back the same selectedOptions array until the selection changes', () => {
+    component.writeValue(['c', 'a']);
+    const first = component.selectedOptions;
+
+    expect(component.selectedOptions).toBe(first);
+    // Option order, not selection order.
+    expect(first.map((o) => o.value)).toEqual(['a', 'c']);
+    expect(component.isSelected({ label: 'Alpha', value: 'a' })).toBeTrue();
+    expect(component.isSelected({ label: 'Beta', value: 'b' })).toBeFalse();
+
+    component.toggleOption({ label: 'Beta', value: 'b' });
+
+    expect(component.selectedOptions).not.toBe(first);
+    expect(component.selectedOptions.map((o) => o.value)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('sees an array the form changed in place and wrote back', () => {
+    const value = ['a'];
+    component.writeValue(value);
+    expect(component.selectedOptions.length).toBe(1);
+
+    value.push('b');
+    component.writeValue(value);
+
+    expect(component.selectedOptions.map((o) => o.value)).toEqual(['a', 'b']);
+  });
+
+  it('recomputes when the options change', () => {
+    component.writeValue(['d']);
+    expect(component.selectedOptions).toEqual([]);
+
+    fixture.componentInstance.props = {
+      ...fixture.componentInstance.props,
+      options: [...fixture.componentInstance.props.options, { label: 'Delta', value: 'd' }],
+    };
+    fixture.detectChanges();
+
+    expect(component.selectedOptions.map((o) => o.value)).toEqual(['d']);
+  });
+
+  it('hands back the same errorMessages array while nothing changed', () => {
+    // No control here, so the messages are the empty list; it must still be one stable array.
+    expect(component.errorMessages).toBe(component.errorMessages);
+  });
+});

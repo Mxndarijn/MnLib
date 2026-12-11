@@ -3,7 +3,12 @@ import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {BehaviorSubject, Subject} from 'rxjs';
 
 import {CalendarMonthComponent} from './calendar-month.component';
-import {CalendarEvent} from 'mn-angular-lib/calendar-core';
+import {
+  CALENDAR_DATE_FORMATTER,
+  CalendarDateFormatter,
+  CalendarEvent,
+  DefaultCalendarDateFormatter,
+} from 'mn-angular-lib/calendar-core';
 import {MnLanguageService} from 'mn-angular-lib/core';
 
 /** Minimal stub of MnLanguageService so the component needs no HttpClient. */
@@ -109,5 +114,42 @@ describe('CalendarMonthComponent', () => {
     await fixture.whenStable();
 
     expect(renderedChips()).toEqual([]);
+  });
+});
+
+describe('CalendarMonthComponent with a custom CALENDAR_DATE_FORMATTER', () => {
+  it('matches events to days through the provided formatter', async () => {
+    // A formatter that never considers two dates the same day: a whole-day event then
+    // only lands in a cell when the cell's midnight falls strictly inside it.
+    const isSameDay = jasmine.createSpy('isSameDay').and.returnValue(false);
+    // Built in a factory: DefaultCalendarDateFormatter injects the calendar config.
+    const buildFormatter = (): CalendarDateFormatter => {
+      const base = new DefaultCalendarDateFormatter();
+      return {
+        formatTimeI: (hour, minute) => base.formatTimeI(hour, minute),
+        formatTime: (date) => base.formatTime(date),
+        formatDateTime: (date) => base.formatDateTime(date),
+        formatDate: (date) => base.formatDate(date),
+        formatDateForFormControl: (date) => base.formatDateForFormControl(date),
+        isSameDay,
+        formatMonthName: (date) => base.formatMonthName(date),
+      };
+    };
+    await TestBed.configureTestingModule({
+      imports: [CalendarMonthComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        {provide: MnLanguageService, useClass: LanguageStub},
+        {provide: CALENDAR_DATE_FORMATTER, useFactory: buildFormatter},
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(CalendarMonthComponent);
+    fixture.componentInstance.focusDay = WEDNESDAY_15_JAN;
+    fixture.componentInstance.eventsChanged = new BehaviorSubject([wholeDay(WEDNESDAY_15_JAN)]);
+    await fixture.whenStable();
+
+    expect(isSameDay).toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelectorAll('[role="gridcell"] [title]').length).toBe(0);
   });
 });
