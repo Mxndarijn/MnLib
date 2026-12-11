@@ -6,6 +6,7 @@ import {
   ModalCloseReason,
   BaseModalConfig,
 } from './mn-modal.types';
+import {copyModalTextTargets} from './mn-modal-text';
 
 export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
   private readonly closeSubject = new Subject<ModalCloseEvent<TResult>>();
@@ -54,7 +55,8 @@ export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
   }
 
   update(config: Partial<BaseModalConfig<TResult>>): void {
-    Object.assign(this.config, config);
+    // Copied first, so the keys in an update are filled into the modal's own objects.
+    Object.assign(this.config, copyModalTextTargets(config));
     this.resolveText?.(this.config);
     // Trigger change detection on the shell component, once it is rendered
     this.componentRef?.changeDetectorRef.detectChanges();

@@ -396,7 +396,7 @@ export class MnTable<T = object>
 
   /** The phone "Load more" button's label: the consumer's, the app's convention key, or English. */
   get phoneLoadMoreLabel(): string {
-    return this.dataSource.labels?.loadMore ?? this.resolveLabel(undefined, 'mnCollection.loadMore', 'Load more');
+    return this.resolvedLabels?.loadMore ?? this.resolveLabel(undefined, 'mnCollection.loadMore', 'Load more');
   }
 
   /** A grown phone list has no pager to hold steady, so it keeps no full-page height floor. */
@@ -912,7 +912,7 @@ export class MnTable<T = object>
     return this.resolveLabel(
       this.dataSource.searchPlaceholderKey,
       'mnCollection.search',
-      this.dataSource.searchPlaceholder ?? 'Search...',
+      this.searchPlaceholderText ?? 'Search...',
     );
   }
 

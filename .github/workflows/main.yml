@@ -9,6 +9,7 @@ on:
       - 'CLAUDE.md'
       - 'docs/**'
       - '**/USAGE.md'
+      - 'MIGRATION-*.md'
       - '.github/pull_request_template.md'
       - '.github/CODEOWNERS'
       - '.github/dependabot.yml'
@@ -68,10 +69,20 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       # ---- Versie bump (zonder auto-commit/tag) ----
+      # Staat de versie al boven de laatste tag (een PR die bewust 3.0.0 zet voor een major),
+      # dan wordt die versie zelf uitgebracht; anders volgt een patch-bump.
       - name: Bump version (patch) in projects/mn-angular-lib
         working-directory: projects/mn-angular-lib
         run: |
-          npm version patch --no-git-tag-version
+          CURRENT=$(node -p "require('./package.json').version")
+          LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          LATEST="${LATEST_TAG#v}"
+          HIGHEST=$(printf '%s\n' "$LATEST" "$CURRENT" | sort -V | tail -n1)
+          if [ -n "$LATEST" ] && [ "$CURRENT" != "$LATEST" ] && [ "$HIGHEST" = "$CURRENT" ]; then
+            echo "Version $CURRENT is already above $LATEST_TAG; releasing it as is"
+          else
+            npm version patch --no-git-tag-version
+          fi
           NEW_VERSION=$(node -p "require('./package.json').version")
           echo "NEW_VERSION=$NEW_VERSION" >> $GITHUB_ENV
 
@@ -120,7 +131,8 @@ jobs:
           git add projects/mn-angular-lib/package.json projects/mn-angular-lib/package-lock.json
           # [skip ci] is verplicht: pushes met een App-token triggeren wél workflows
           # (anders dan GITHUB_TOKEN), zonder dit volgt een eindeloze release-loop
-          git commit -m "chore(release): v${NEW_VERSION} [skip ci]"
+          # Zonder bump (de versie stond al hoger) is er niets te committen, alleen te taggen
+          git diff --cached --quiet || git commit -m "chore(release): v${NEW_VERSION} [skip ci]"
           git tag "v${NEW_VERSION}"
           # Expliciete URL: het token komt niet in .git/config terecht.
           # Atomic: branch en tag landen samen of geen van beide.

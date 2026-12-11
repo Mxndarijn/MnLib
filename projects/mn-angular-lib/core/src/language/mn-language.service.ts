@@ -93,7 +93,7 @@ export class MnLanguageService {
    */
   setDebug(enabled: boolean): void {
     this._debug = enabled && isDevMode();
-    if (enabled) {
+    if (this._debug) {
       console.log(`[MnLanguage] Debug mode enabled`);
     }
   }

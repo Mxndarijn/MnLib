@@ -47,6 +47,8 @@ export class MnCollectionStore<T> {
 
   /** Bumped per load, so a response that a later load overtook is discarded. */
   private ticket = 0;
+  /** Aborts the load in flight once a newer one starts, so its request can be cancelled. */
+  private inFlight?: AbortController;
 
   /**
    * @param initialRows Rows to start with. Given, the store starts RETRIEVED instead of LOADING.
@@ -59,20 +61,29 @@ export class MnCollectionStore<T> {
 
   /**
    * Loads the rows. Skeletons show only while there are no rows yet; otherwise the current rows
-   * stay until the new ones land. On failure the rows empty, the state turns ERROR (the
-   * collection shows its error placeholder) and `onError` gets the error.
-   * @param fetch Loads the rows: a plain array, or a page with its total.
+   * stay until the new ones land.
+   *
+   * A failed refresh (rows on screen and not marked loading) keeps those rows and only reports
+   * the error to `onError`, as a stale-while-revalidate store should. A failed first load, or a
+   * failed load after {@link markLoading} (a page change whose rows would be the wrong page),
+   * empties the rows and turns the state ERROR, so the collection shows its error placeholder.
+   *
+   * Starting a load aborts the signal handed to the one before it: pass it to `fetch` /
+   * `HttpClient` (or `takeUntil`) to cancel a request whose answer would be dropped anyway.
+   * @param fetch Loads the rows: a plain array, or a page with its total. Gets an `AbortSignal`.
    * @param onError Reporter for a failed load (log, toast).
    * @returns Whether this load's result was applied (false when it failed or was overtaken).
    */
   async load(
-    fetch: () => Promise<T[] | MnCollectionPage<T>>,
+    fetch: (signal: AbortSignal) => Promise<T[] | MnCollectionPage<T>>,
     onError?: (error: unknown) => void,
   ): Promise<boolean> {
     const ticket = ++this.ticket;
+    const controller = this.startFlight();
+    const isRefresh = this.rows().length > 0 && this.state() !== MnCollectionState.LOADING;
     if (this.rows().length === 0) this.state.set(MnCollectionState.LOADING);
     try {
-      const result = await fetch();
+      const result = await fetch(controller.signal);
       if (ticket !== this.ticket) return false;
       const page = Array.isArray(result) ? {data: result} : result;
       if (page.totalItems != null) this.totalItems.set(page.totalItems);
@@ -81,10 +92,16 @@ export class MnCollectionStore<T> {
       return true;
     } catch (error) {
       if (ticket !== this.ticket) return false;
-      this.rows.set([]);
-      this.state.set(MnCollectionState.ERROR);
+      if (isRefresh) {
+        this.state.set(MnCollectionState.RETRIEVED);
+      } else {
+        this.rows.set([]);
+        this.state.set(MnCollectionState.ERROR);
+      }
       onError?.(error);
       return false;
+    } finally {
+      if (this.inFlight === controller) this.inFlight = undefined;
     }
   }
 
@@ -100,6 +117,8 @@ export class MnCollectionStore<T> {
    */
   set(rows: T[], totalItems?: number): void {
     this.ticket++;
+    this.inFlight?.abort();
+    this.inFlight = undefined;
     if (totalItems != null) this.totalItems.set(totalItems);
     this.rows.set(rows);
     this.state.set(MnCollectionState.RETRIEVED);
@@ -111,6 +130,17 @@ export class MnCollectionStore<T> {
    */
   update(fn: (rows: T[]) => T[]): void {
     this.rows.update(fn);
+  }
+
+  /**
+   * Aborts the load in flight and opens a new one.
+   * @returns The new load's controller.
+   */
+  private startFlight(): AbortController {
+    this.inFlight?.abort();
+    const controller = new AbortController();
+    this.inFlight = controller;
+    return controller;
   }
 }
 
@@ -128,8 +158,8 @@ export type MnPagedQuery = {
 
 /** Options of a {@link MnPagedCollection}. */
 export type MnPagedCollectionOptions<T> = {
-  /** Fetches one page. */
-  load: (query: MnPagedQuery) => Promise<MnCollectionPage<T>>;
+  /** Fetches one page. The signal aborts once a newer page, search or filter overtakes it. */
+  load: (query: MnPagedQuery, signal: AbortSignal) => Promise<MnCollectionPage<T>>;
   /** Rows per page to start with. Defaults to 10. */
   pageSize?: number;
   /** Choices of the rows-per-page selector. Defaults to the collection's own (5, 10, 25, 50). */
@@ -226,7 +256,8 @@ export class MnPagedCollection<T> extends MnCollectionStore<T> {
    * @returns Whether the result was applied.
    */
   reload(): Promise<boolean> {
-    return this.load(() => this.options.load(this.query), this.options.onError);
+    const query = this.query;
+    return this.load((signal) => this.options.load(query, signal), this.options.onError);
   }
 
   /** Shows the skeleton and fetches: what a page, search or filter change does. */

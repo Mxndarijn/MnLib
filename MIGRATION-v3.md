@@ -70,8 +70,15 @@ that read `dataSource.state` now call it: `dataSource.state?.()`. Easiest is to 
 
 `mn-angular-lib/collection` now ships what `frontend/src/app/utils/collection-loader.ts` did,
 signal-based, with the same stale-while-revalidate behaviour (skeletons only while there are no
-rows yet; on error rows empty and state ERROR) and one extra: a response overtaken by a newer
-load is dropped.
+rows yet) and three differences:
+
+- A response overtaken by a newer load is dropped, and the `AbortSignal` `load` hands its
+  `fetch` is aborted, so the request can be cancelled (`fetch(url, { signal })`, or
+  `takeUntil(fromEvent(signal, 'abort'))` on an `HttpClient` call).
+- A failed **refresh** (rows on screen, not marked loading) keeps those rows and only calls
+  `onError`; the toast says what went wrong and the list stays usable.
+- A failed first load, or a failed load after `markLoading()` (a page change), empties the rows
+  and turns the state ERROR, as before.
 
 ```ts
 // before
@@ -132,7 +139,9 @@ ngOnInit() { void this.guests.reload(); }
 ```
 
 Page, size, search and filter changes show the skeleton at once and reload; everything but a page
-change returns to page 1. Current values: `guests.page()`, `pageSize()`, `search()`,
+change returns to page 1. `load` gets an `AbortSignal` as its second argument, aborted when a
+newer query overtakes it. The collection hands `onServerSearch` the term once typing pauses
+(300 ms, as the client search always did), not on every keystroke. Current values: `guests.page()`, `pageSize()`, `search()`,
 `filters()`, or `guests.query`. Use `guests.search()` wherever the page used `searchTerm`.
 
 ### 1.5 `selectedRows` is a `WritableSignal<T[]>` (breaking)
@@ -213,6 +222,22 @@ only for the template can move it back to `ngOnInit`.
 
 ---
 
+### 1.9 Smaller behaviour changes
+
+- **Load-more rows land in your signal.** With `loadAdditionalRows`, the rows it returns are
+  merged by id into `rows` when `rows` is writable (a `signal` or a store's `rows`), as v2
+  pushed them into `dataRows`; a later `store.update(...)` sees them and keeps them. A read-only
+  `rows` (a `computed`) keeps them inside the collection, across changes of its source.
+- **The data source is no longer written into.** `errorMessage`, `searchPlaceholder` and
+  `labels.*` are no longer filled from their `…Key` on your object; the collection translates
+  them at render time. Code that read `dataSource.errorMessage` back to get the translated text
+  should call `lang.t(dataSource.errorMessageKey)` itself.
+- **A data source may be swapped.** Binding a new object to `[dataSource]` re-reads its settings
+  and rows and starts again at page 1.
+- **Rows need an id.** Without `getID`, a row's id is `String(row.id)`; a dev build logs one
+  console error when a row has none, since rows that share the id `"undefined"` break tracking
+  and select together.
+
 ## 2. Modals
 
 ### 2.1 Translation keys instead of `lang.t(...)` (optional, recommended)
@@ -237,6 +262,13 @@ Keep `lang.t(...)` where the text needs parameters (`lang.t('k', { name })`) —
 params. When both are set, the key wins (its translation overwrites the literal).
 `ConfirmationModalConfig.message` stays a required `string` in the type (the builder defaults it to
 `''`), so hand-written confirmation configs that use `messageKey` pass `message: ''`.
+
+Only the known texts are filled from their key (`title`, `subtitle`, `description`,
+`message`, `label`, `placeholder`, the step and file-field labels, and the `i18n` labels); any
+other property that ends in `Key` is left alone. The modal fills them into its own copy of the
+config: your field, option and action objects are never written into, so a constant shared by
+several modals stays as you wrote it. Change a field after opening through `modalRef.update()`,
+not by mutating the object you passed in.
 
 ### 2.2 Field helpers `mnField` (optional)
 
@@ -312,7 +344,9 @@ only in a dev build; production never logs. Nothing breaks — drop the `true` /
 
 ## Checklist for an app
 
-1. `package.json`: `"mn-angular-lib": "^3.0.0"`.
+1. `package.json`: `"mn-angular-lib": "^3.0.0"`, and `"tailwind-variants": "^4.0.1"`: v3
+   declares it (with `rxjs`, `@angular/forms` and `@angular/platform-browser`) as a peer, and
+   the library is built against v4.
 2. Replace every `dataRows` (`BehaviorSubject`) with `rows` (signal), every `state` / `totalItems`
    assignment with a signal (1.1–1.2); prefer `MnCollectionStore` / `MnPagedCollection` (1.3–1.4)
    and delete `utils/collection-loader.ts`.

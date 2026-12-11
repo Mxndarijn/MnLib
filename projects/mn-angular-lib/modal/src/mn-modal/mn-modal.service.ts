@@ -1,6 +1,6 @@
 import {ApplicationRef, ComponentRef, createComponent, EnvironmentInjector, inject, Injectable, Type,} from '@angular/core';
 import {MnLanguageService} from 'mn-angular-lib/core';
-import {MnModalRef, ModalCloseReason, ModalConfig, resolveModalText} from 'mn-angular-lib/modal-core';
+import {copyModalTextTargets, MnModalRef, ModalCloseReason, ModalConfig, resolveModalText} from 'mn-angular-lib/modal-core';
 import type {MnModalShellComponent} from 'mn-angular-lib/modal-ui';
 
 /** The modal components entry point, once loaded. */
@@ -57,7 +57,9 @@ export class MnModalService {
     // the same reference, sees the change), which would throw on a frozen object.
     // Cloning here keeps the caller's built config immutable while giving the
     // runtime an extensible object to update (e.g. footer actions set at runtime).
-    const workingConfig = {...(config as ModalConfig<TResult>)};
+    // The nested objects the translation keys are filled into (fields, options, steps,
+    // actions) are copied too, so resolving them never writes into the caller's objects.
+    const workingConfig = copyModalTextTargets(config as ModalConfig<TResult>);
 
     // The ref exists straight away so callers can subscribe and close as before; the shell
     // attaches to it as soon as the modal components are available (immediately once loaded).

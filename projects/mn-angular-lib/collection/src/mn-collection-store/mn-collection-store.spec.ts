@@ -47,8 +47,8 @@ describe('MnCollectionStore', () => {
     expect(store.rows()).toEqual(['new']);
   });
 
-  it('turns ERROR with no rows and reports the error', async () => {
-    const store = new MnCollectionStore<number>([1]);
+  it('turns ERROR when the first load fails, and reports the error', async () => {
+    const store = new MnCollectionStore<number>();
     const errors: unknown[] = [];
     await store.load(async () => {
       throw new Error('offline');
@@ -56,6 +56,45 @@ describe('MnCollectionStore', () => {
     expect(store.state()).toBe(MnCollectionState.ERROR);
     expect(store.rows()).toEqual([]);
     expect(errors.length).toBe(1);
+  });
+
+  it('keeps the rows on screen when a refresh fails, and still reports the error', async () => {
+    const store = new MnCollectionStore<number>([1]);
+    const errors: unknown[] = [];
+    expect(await store.load(async () => {
+      throw new Error('offline');
+    }, (e) => errors.push(e))).toBeFalse();
+    expect(store.state()).toBe(MnCollectionState.RETRIEVED);
+    expect(store.rows()).toEqual([1]);
+    expect(errors.length).toBe(1);
+  });
+
+  it('turns ERROR when a load after markLoading fails: the rows on screen are the wrong page', async () => {
+    const store = new MnCollectionStore<number>([1]);
+    store.markLoading();
+    await store.load(async () => {
+      throw new Error('offline');
+    });
+    expect(store.state()).toBe(MnCollectionState.ERROR);
+    expect(store.rows()).toEqual([]);
+  });
+
+  it('aborts the signal of a load once a newer load or a set() overtakes it', async () => {
+    const store = new MnCollectionStore<number>();
+    const signals: AbortSignal[] = [];
+    const pending = deferred<number[]>();
+    void store.load((signal) => {
+      signals.push(signal);
+      return pending.promise;
+    });
+    void store.load((signal) => {
+      signals.push(signal);
+      return pending.promise;
+    });
+    expect(signals[0].aborted).toBeTrue();
+    expect(signals[1].aborted).toBeFalse();
+    store.set([7]);
+    expect(signals[1].aborted).toBeTrue();
   });
 });
 
@@ -103,6 +142,19 @@ describe('MnPagedCollection', () => {
     expect(queries.at(-1)?.filters.length).toBe(1);
     paged.source.onPageSizeChange(50);
     expect(queries.at(-1)).toEqual(jasmine.objectContaining({ page: 1, pageSize: 50 }));
+  });
+
+  it('hands the loader an abort signal that a newer page aborts', () => {
+    const signals: AbortSignal[] = [];
+    const paged = new MnPagedCollection<number>({
+      load: (_q, signal) => {
+        signals.push(signal);
+        return new Promise(() => undefined);
+      },
+    });
+    paged.source.onPageChange(2);
+    paged.source.onPageChange(3);
+    expect(signals.map((s) => s.aborted)).toEqual([true, false]);
   });
 
   it('reload keeps the current rows on screen', async () => {

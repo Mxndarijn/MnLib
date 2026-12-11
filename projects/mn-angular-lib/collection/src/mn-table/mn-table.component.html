@@ -705,7 +705,7 @@
   [currentPage]="currentPage"
   [isPaginated]="isPaginated"
   [isServerPaginated]="isServerPaginated"
-  [labels]="dataSource.labels"
+  [labels]="resolvedLabels"
   [loadingMoreRows]="loadingMoreRows"
   [pageSizeSelectOptions]="pageSizeSelectOptions"
   [pageSize]="pageSize"
@@ -876,7 +876,7 @@
     <ng-container [ngTemplateOutlet]="dataSource.errorTemplate"></ng-container>
   } @else {
     <div class="flex flex-col items-center gap-2 text-error">
-      <p class="text-sm">{{ dataSource.errorMessage }}</p>
+      <p class="text-sm">{{ errorText }}</p>
     </div>
   }
 </ng-template>
