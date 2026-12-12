@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { MnSkeleton } from './mn-skeleton';
@@ -8,11 +8,11 @@ import { MnSkeletonProps } from './mn-skeletonTypes';
 @Component({
   standalone: true,
   imports: [MnSkeleton],
-  changeDetection: ChangeDetectionStrategy.Eager,
-  template: `<mn-skeleton [data]="data"></mn-skeleton>`,
+  template: `<mn-skeleton [data]="data()"></mn-skeleton>`,
 })
 class HostComponent {
-  data: Partial<MnSkeletonProps> = {};
+  /** Props handed to the component under test. */
+  readonly data = signal<Partial<MnSkeletonProps>>({});
 }
 
 describe('MnSkeleton', () => {
@@ -41,19 +41,19 @@ describe('MnSkeleton', () => {
     expect(style.animationFillMode).toBe('both');
   });
 
-  it("takes a caller's appearDelay instead", () => {
-    fixture.componentInstance.data = { appearDelay: 0 };
-    fixture.detectChanges();
+  it("takes a caller's appearDelay instead", async () => {
+    fixture.componentInstance.data.set({ appearDelay: 0 });
+    await fixture.whenStable();
     expect(getComputedStyle(skeleton()).animationDelay).toBe('0s');
 
-    fixture.componentInstance.data = { appearDelay: 800 };
-    fixture.detectChanges();
+    fixture.componentInstance.data.set({ appearDelay: 800 });
+    await fixture.whenStable();
     expect(getComputedStyle(skeleton()).animationDelay).toBe('0.8s');
   });
 
-  it('keeps its size while it waits, so nothing below it moves', () => {
-    fixture.componentInstance.data = { width: '120px', height: '16px' };
-    fixture.detectChanges();
+  it('keeps its size while it waits, so nothing below it moves', async () => {
+    fixture.componentInstance.data.set({ width: '120px', height: '16px' });
+    await fixture.whenStable();
     const box = skeleton().getBoundingClientRect();
     expect(box.width).toBe(120);
     expect(box.height).toBe(16);

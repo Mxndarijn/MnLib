@@ -1,22 +1,11 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
+import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
 
 import { MnMultiSelect, MnMultiSelectOption, MnMultiSelectProps } from 'mn-angular-lib';
 import { MnConfigService } from 'mn-angular-lib/core';
 import { MnLanguageService } from 'mn-angular-lib/core';
-
-/**
- * Regression coverage for the dropdown positioning fix.
- *
- * The panel uses `position: fixed`; when any ancestor has a `transform`/`filter`/
- * `will-change`, that ancestor becomes the containing block for fixed elements,
- * which used to drop the panel in the middle of the screen (and break on iOS).
- * The fix portals the panel to `document.body` while open so its coordinates
- * resolve against the viewport again. These specs assert the portal behaviour
- * plus the preserved open/close semantics.
- */
 
 /** Minimal config stub — the component only calls `resolve()`, which returns an empty config here. */
 const configStub: Partial<MnConfigService> = {
@@ -35,39 +24,136 @@ const languageStub: Partial<MnLanguageService> = {
   translateIfPresent: () => undefined,
 };
 
-/** Host that places the multi-select inside a `transform`ed ancestor — the exact bug trigger. */
+/**
+ * Configures the testing module for a host.
+ * @param host - The host component.
+ * @param language - The language service stand-in.
+ * @param config - The config service stand-in.
+ */
+async function configure(
+  host: unknown,
+  language: Partial<MnLanguageService> = languageStub,
+  config: Partial<MnConfigService> = configStub,
+): Promise<void> {
+  await TestBed.configureTestingModule({
+    imports: [host as never],
+    providers: [
+      { provide: MnConfigService, useValue: config },
+      { provide: MnLanguageService, useValue: language },
+    ],
+  }).compileComponents();
+}
+
+/** The props the portal, label, keyboard and listener suites start from. */
+const PORTAL_PROPS: MnMultiSelectProps = {
+  id: 'test-ms',
+  options: [
+    { label: 'Alpha', value: 'a' },
+    { label: 'Beta', value: 'b' },
+    { label: 'Gamma', value: 'c' },
+  ],
+  searchable: true,
+  // Pins the anchored layout: these suites assert trigger-relative positioning and
+  // scroll-to-close, which the sheet deliberately does not do.
+  mobileSheet: false,
+};
+
+/**
+ * Host that places the multi-select inside a `transform`ed ancestor — the exact bug trigger for
+ * the portal — and binds it to a form value, as an app does.
+ */
 @Component({
   standalone: true,
-  imports: [MnMultiSelect],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  imports: [MnMultiSelect, FormsModule],
   template: `
     <div class="transformed-ancestor" style="transform: translateY(20px); position: relative;">
-      <mn-lib-multi-select [props]="props"></mn-lib-multi-select>
+      <mn-lib-multi-select
+        [props]="props()"
+        [ngModel]="value()"
+        (ngModelChange)="value.set($event)"
+      ></mn-lib-multi-select>
     </div>
   `,
 })
 class HostComponent {
-  /**
-   * Props for the multi-select under test. `mobileSheet: false` pins the anchored
-   * layout: this suite asserts trigger-relative positioning and scroll-to-close, both
-   * of which the sheet deliberately does not do — without the pin the assertions would
-   * hinge on how wide the Karma iframe happens to be.
-   */
-  props: MnMultiSelectProps = {
-    id: 'test-ms',
-    options: [
-      { label: 'Alpha', value: 'a' },
-      { label: 'Beta', value: 'b' },
-      { label: 'Gamma', value: 'c' },
-    ],
-    searchable: true,
-    mobileSheet: false,
-  };
+  /** Props for the multi-select under test. */
+  readonly props = signal<MnMultiSelectProps>(PORTAL_PROPS);
+  /** The form value. */
+  readonly value = signal<unknown[] | null>(null);
 }
 
+/**
+ * The combobox trigger of the multi-select in a fixture.
+ * @param fixture - The rendered host.
+ */
+function triggerOf(fixture: ComponentFixture<unknown>): HTMLElement {
+  return fixture.nativeElement.querySelector('[role="combobox"]');
+}
+
+/**
+ * Whether the list is open, as the trigger announces it.
+ * @param fixture - The rendered host.
+ */
+function isOpen(fixture: ComponentFixture<unknown>): boolean {
+  return triggerOf(fixture).getAttribute('aria-expanded') === 'true';
+}
+
+/**
+ * Opens (or closes) the list with a click on the trigger, as a user does. A user's trigger is
+ * on screen when they click it, so it is scrolled into view first: an open list closes itself
+ * when its trigger leaves the viewport.
+ * @param fixture - The rendered host.
+ */
+async function clickTrigger(fixture: ComponentFixture<unknown>): Promise<void> {
+  // Only before opening: scrolling with the list open would close it, and the click reopen it.
+  if (!isOpen(fixture)) await bringTriggerIntoView(fixture);
+  triggerOf(fixture).click();
+  await fixture.whenStable();
+}
+
+/** Waits one rendering frame. */
+function frame(): Promise<void> {
+  return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+/**
+ * Scrolls the trigger into view and lets the scroll event pass, so an open list's
+ * trigger-visibility watcher never sees an off-screen trigger mid-test.
+ * @param fixture - The rendered host.
+ */
+async function bringTriggerIntoView(fixture: ComponentFixture<unknown>): Promise<void> {
+  triggerOf(fixture).scrollIntoView({ block: 'center' });
+  await frame();
+  await frame();
+}
+
+/**
+ * Types into a search box.
+ * @param fixture - The rendered host.
+ * @param input - The search input.
+ * @param text - The query.
+ */
+async function type(
+  fixture: ComponentFixture<unknown>,
+  input: HTMLInputElement,
+  text: string,
+): Promise<void> {
+  input.value = text;
+  input.dispatchEvent(new Event('input'));
+  await fixture.whenStable();
+}
+
+/**
+ * Regression coverage for the dropdown positioning fix.
+ *
+ * The panel uses `position: fixed`; when any ancestor has a `transform`/`filter`/
+ * `will-change`, that ancestor becomes the containing block for fixed elements,
+ * which used to drop the panel in the middle of the screen (and break on iOS).
+ * The fix portals the panel to `document.body` while open so its coordinates
+ * resolve against the viewport again.
+ */
 describe('MnMultiSelect (dropdown portal positioning)', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let component: MnMultiSelect;
 
   /** The portalled panel element, wherever it currently lives in the DOM. */
   function panel(): HTMLElement | null {
@@ -79,18 +165,14 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     return document.getElementById('test-ms-shield');
   }
 
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [HostComponent],
-      providers: [
-        { provide: MnConfigService, useValue: configStub },
-        { provide: MnLanguageService, useValue: languageStub },
-      ],
-    }).compileComponents();
+  /** Opens the list. */
+  const open = (): Promise<void> => clickTrigger(fixture);
 
+  beforeEach(async () => {
+    await configure(HostComponent);
     fixture = TestBed.createComponent(HostComponent);
-    fixture.detectChanges();
-    component = fixture.debugElement.query(By.directive(MnMultiSelect)).componentInstance;
+    await fixture.whenStable();
+    await bringTriggerIntoView(fixture);
   });
 
   afterEach(() => {
@@ -103,193 +185,165 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     expect(panel()).toBeNull();
   });
 
-  it('portals the panel to document.body (not the transformed ancestor) when opened', () => {
-    component.toggle();
-    fixture.detectChanges();
+  it('portals the panel to document.body (not the transformed ancestor) when opened', async () => {
+    await open();
 
     const el = panel();
-    expect(el).withContext('panel should be rendered when open').not.toBeNull();
+    expect(el, 'panel should be rendered when open').not.toBeNull();
     // The whole point of the fix: the panel escapes the transformed wrapper.
     expect(el!.parentElement).toBe(document.body);
-    expect(el!.closest('.transformed-ancestor'))
-      .withContext('panel must not be nested inside the transformed ancestor')
-      .toBeNull();
+    expect(
+      el!.closest('.transformed-ancestor'),
+      'panel must not be nested inside the transformed ancestor',
+    ).toBeNull();
   });
 
-  it('positions the panel from the trigger rect with a fixed layout', () => {
-    component.toggle();
-    fixture.detectChanges();
+  it('positions the panel from the trigger rect with a fixed layout', async () => {
+    await open();
 
     const el = panel()!;
-    // Uses the `fixed` utility so the (now body-anchored) panel tracks the viewport.
     // Asserted via the class list because the Tailwind stylesheet is not loaded in
     // this isolated library test harness (computed `position` would read `static`).
-    expect(el.classList.contains('fixed')).toBeTrue();
-    // Top/left/width are derived from the trigger rect and applied as inline styles.
+    expect(el.classList.contains('fixed')).toBe(true);
     expect(el.style.width).toMatch(/px$/);
     // Anchored on whichever side of the trigger has room; exactly one of top/bottom is a pixel value.
-    expect(/px$/.test(el.style.top) !== /px$/.test(el.style.bottom)).toBeTrue();
+    expect(/px$/.test(el.style.top) !== /px$/.test(el.style.bottom)).toBe(true);
     expect(el.style.left).toMatch(/px$/);
   });
 
-  it('removes the portalled panel from the DOM when closed', () => {
-    component.toggle();
-    fixture.detectChanges();
+  it('removes the portalled panel from the DOM when closed', async () => {
+    await open();
     expect(panel()).not.toBeNull();
 
-    component.toggle();
-    fixture.detectChanges();
+    await clickTrigger(fixture);
     expect(panel()).toBeNull();
   });
 
-  it('removes the portalled panel when the component is destroyed while open', () => {
-    component.toggle();
-    fixture.detectChanges();
+  it('removes the portalled panel and shield when the component is destroyed while open', async () => {
+    await open();
     expect(panel()).not.toBeNull();
+    expect(shield()).not.toBeNull();
 
     fixture.destroy();
     expect(panel()).toBeNull();
+    expect(shield()).toBeNull();
   });
 
-  it('keeps the dropdown open when clicking inside the portalled panel', () => {
-    component.toggle();
-    fixture.detectChanges();
+  it('keeps the dropdown open when clicking inside the portalled panel', async () => {
+    await open();
 
-    const el = panel()!;
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    fixture.detectChanges();
+    panel()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await fixture.whenStable();
 
-    expect(component.isOpen).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
     expect(panel()).not.toBeNull();
   });
 
-  it('closes the dropdown on an outside document click', () => {
-    component.toggle();
-    fixture.detectChanges();
-    expect(component.isOpen).toBeTrue();
+  it('closes the dropdown on an outside document click', async () => {
+    await open();
+    expect(isOpen(fixture)).toBe(true);
 
     document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    expect(component.isOpen).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
   });
 
-  it('closes the dropdown on Escape', () => {
-    component.toggle();
-    fixture.detectChanges();
-    expect(component.isOpen).toBeTrue();
+  it('closes the dropdown on Escape', async () => {
+    await open();
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    expect(component.isOpen).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
   });
 
-  it('closes the dropdown on window scroll', () => {
-    component.toggle();
-    fixture.detectChanges();
-    expect(component.isOpen).toBeTrue();
+  it('closes the dropdown on window scroll', async () => {
+    await open();
 
-    component.onWindowScrollOrResize();
-    fixture.detectChanges();
+    window.dispatchEvent(new Event('scroll'));
+    await fixture.whenStable();
 
-    expect(component.isOpen).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
   });
 
-  it('closes the dropdown when an inner scroll container scrolls', () => {
-    component.toggle();
-    fixture.detectChanges();
-    expect(component.isOpen).toBeTrue();
+  it('closes the dropdown when an inner scroll container scrolls', async () => {
+    await open();
 
     // `window:scroll` never fires for a nested scroller (a modal body, a scrollable
     // card), which used to leave the portalled panel floating at stale coordinates.
     const scroller = fixture.nativeElement.querySelector('.transformed-ancestor') as HTMLElement;
     scroller.dispatchEvent(new Event('scroll'));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    expect(component.isOpen).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
   });
 
-  it("keeps the dropdown open when the panel's own option list is scrolled", () => {
-    component.toggle();
-    fixture.detectChanges();
+  it("keeps the dropdown open when the panel's own option list is scrolled", async () => {
+    await open();
 
     panel()!.dispatchEvent(new Event('scroll'));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    expect(component.isOpen).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
     expect(panel()).not.toBeNull();
   });
 
-  it('portals a click shield alongside the panel and tears it down on close', () => {
-    expect(shield()).withContext('no shield while closed').toBeNull();
+  it('portals a click shield alongside the panel and tears it down on close', async () => {
+    expect(shield(), 'no shield while closed').toBeNull();
 
-    component.toggle();
-    fixture.detectChanges();
+    await open();
 
     const el = shield();
-    expect(el).withContext('shield should be rendered when open').not.toBeNull();
+    expect(el, 'shield should be rendered when open').not.toBeNull();
     // Same escape as the panel: a fixed shield under a transformed ancestor would be
     // sized and placed against that ancestor instead of the viewport.
     expect(el!.parentElement).toBe(document.body);
 
-    component.toggle();
-    fixture.detectChanges();
+    await clickTrigger(fixture);
     expect(shield()).toBeNull();
   });
 
-  it('removes the shield when the component is destroyed while open', () => {
-    component.toggle();
-    fixture.detectChanges();
-    expect(shield()).not.toBeNull();
-
-    fixture.destroy();
-    expect(shield()).toBeNull();
-  });
-
-  it('closes the dropdown when the shield is clicked', () => {
-    component.toggle();
-    fixture.detectChanges();
+  it('closes the dropdown when the shield is clicked', async () => {
+    await open();
 
     shield()!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    expect(component.isOpen).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
     expect(shield()).toBeNull();
   });
 
-  it('swallows the dismissing click instead of letting it reach what is underneath', () => {
-    component.toggle();
-    fixture.detectChanges();
+  it('swallows the dismissing click instead of letting it reach what is underneath', async () => {
+    await open();
 
     // Stands in for a modal backdrop's own click handler: it must not fire, or dismissing
     // the dropdown would tear down the surrounding modal along with it.
-    const underneath = jasmine.createSpy('underneath');
+    const underneath = vi.fn().mockName('underneath');
     document.body.addEventListener('click', underneath);
 
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
     shield()!.dispatchEvent(event);
-    fixture.detectChanges();
+    await fixture.whenStable();
     document.body.removeEventListener('click', underneath);
 
     expect(underneath).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBeTrue();
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('closes the dropdown when the trigger is hidden instead of destroyed', async () => {
-    component.toggle();
-    fixture.detectChanges();
+    await open();
     expect(panel()).not.toBeNull();
 
     // Guard against a vacuous pass: a visible trigger must survive the observer's
     // first (initial-state) delivery, otherwise the assertion below proves nothing.
     await waitForIntersectionObserver();
-    expect(component.isOpen).withContext('visible trigger must stay open').toBeTrue();
+    expect(isOpen(fixture), 'visible trigger must stay open').toBe(true);
 
     // Exactly what a wizard step switch does: the step wrapper is display:none'd, so the
     // multi-select is never destroyed and the body-portalled panel would otherwise stay
@@ -298,21 +352,20 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     wrapper.style.display = 'none';
 
     await waitForIntersectionObserver();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    expect(component.isOpen).withContext('hidden trigger must close its panel').toBeFalse();
+    expect(isOpen(fixture), 'hidden trigger must close its panel').toBe(false);
     expect(panel()).toBeNull();
   });
 });
 
 /**
  * IntersectionObserver callbacks are delivered asynchronously, after layout. Two
- * animation frames plus a macrotask is comfortably past the first delivery.
+ * animation frames plus a short real delay is comfortably past the first delivery.
  */
 async function waitForIntersectionObserver(): Promise<void> {
-  await new Promise<void>((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-  );
+  await frame();
+  await frame();
   await new Promise<void>((resolve) => setTimeout(resolve, 50));
 }
 
@@ -323,13 +376,16 @@ async function waitForIntersectionObserver(): Promise<void> {
  */
 @Component({
   standalone: true,
-  imports: [MnMultiSelect],
-  changeDetection: ChangeDetectionStrategy.Eager,
-  template: ` <mn-lib-multi-select [props]="props"></mn-lib-multi-select> `,
+  imports: [MnMultiSelect, FormsModule],
+  template: ` <mn-lib-multi-select
+    [props]="props()"
+    [ngModel]="value()"
+    (ngModelChange)="value.set($event)"
+  ></mn-lib-multi-select>`,
 })
 class CollapseHostComponent {
   /** Six selectable options so tests can cross the default threshold of 5. */
-  props: MnMultiSelectProps = {
+  readonly props = signal<MnMultiSelectProps>({
     id: 'collapse-ms',
     options: [
       { label: 'One', value: 1 },
@@ -339,23 +395,21 @@ class CollapseHostComponent {
       { label: 'Five', value: 5 },
       { label: 'Six', value: 6 },
     ],
-  };
+  });
+  /** The form value. */
+  readonly value = signal<unknown[] | null>(null);
 }
 
 describe('MnMultiSelect (collapse to count summary)', () => {
   let fixture: ComponentFixture<CollapseHostComponent>;
-  let host: CollapseHostComponent;
-  let component: MnMultiSelect;
 
   /**
    * The chip/summary elements rendered directly in the trigger's selected-values row.
-   * Selects only the row's direct `<span>` children so nested chip buttons (which also
-   * carry `inline-flex`) are not double-counted.
+   * Selects only the row's direct `<span>` children so nested chip buttons are not
+   * double-counted.
    */
   function chips(): HTMLElement[] {
-    return Array.from(
-      fixture.nativeElement.querySelectorAll('#collapse-ms > div > span'),
-    ) as HTMLElement[];
+    return Array.from(fixture.nativeElement.querySelectorAll('#collapse-ms > div > span'));
   }
 
   /** The visible text of the trigger's selected-values row. */
@@ -363,149 +417,129 @@ describe('MnMultiSelect (collapse to count summary)', () => {
     return (fixture.nativeElement.querySelector('#collapse-ms') as HTMLElement).textContent!.trim();
   }
 
-  /** Rebuilds the fixture so per-test prop tweaks are picked up before first render. */
-  function build(props: Partial<MnMultiSelectProps>): void {
+  /**
+   * Builds the host with per-test props.
+   * @param props - Props merged over the defaults.
+   */
+  async function build(props: Partial<MnMultiSelectProps>): Promise<void> {
     fixture = TestBed.createComponent(CollapseHostComponent);
-    host = fixture.componentInstance;
-    host.props = { ...host.props, ...props };
-    fixture.detectChanges();
-    component = fixture.debugElement.query(By.directive(MnMultiSelect)).componentInstance;
+    fixture.componentInstance.props.set({ ...fixture.componentInstance.props(), ...props });
+    await fixture.whenStable();
+  }
+
+  /**
+   * Writes a selection in through the form.
+   * @param values - The selected values.
+   */
+  async function select(values: unknown[]): Promise<void> {
+    fixture.componentInstance.value.set(values);
+    await fixture.whenStable();
   }
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [CollapseHostComponent],
-      providers: [
-        { provide: MnConfigService, useValue: configStub },
-        { provide: MnLanguageService, useValue: languageStub },
-      ],
-    }).compileComponents();
+    await configure(CollapseHostComponent);
   });
 
-  it('renders individual chips (feature off) by default when no collapse props are set', () => {
-    build({});
-    component.writeValue([1, 2, 3, 4, 5, 6]);
-    fixture.detectChanges();
+  it('renders individual chips by default when no collapse props are set', async () => {
+    await build({});
+    await select([1, 2, 3, 4, 5, 6]);
 
-    expect(component.collapseEnabled).toBeFalse();
-    expect(component.isCollapsed).toBeFalse();
     expect(chips().length).toBe(6);
   });
 
-  it('renders individual chips at the threshold (count not greater than threshold)', () => {
-    build({ collapsePlaceholder: '{count} selected' });
+  it('renders individual chips at the threshold (count not greater than threshold)', async () => {
+    await build({ collapsePlaceholder: '{count} selected' });
     // Exactly 5 selected == default threshold; collapse only triggers when strictly greater.
-    component.writeValue([1, 2, 3, 4, 5]);
-    fixture.detectChanges();
+    await select([1, 2, 3, 4, 5]);
 
-    expect(component.isCollapsed).toBeFalse();
     expect(chips().length).toBe(5);
   });
 
-  it('collapses to the summary with the custom placeholder above the threshold', () => {
-    build({ collapsePlaceholder: '{count} selected' });
-    component.writeValue([1, 2, 3, 4, 5, 6]);
-    fixture.detectChanges();
+  it('collapses to the summary with the custom placeholder above the threshold', async () => {
+    await build({ collapsePlaceholder: '{count} selected' });
+    await select([1, 2, 3, 4, 5, 6]);
 
-    expect(component.isCollapsed).toBeTrue();
     expect(chips().length).toBe(1);
-    expect(component.collapseSummaryText).toBe('6 selected');
-    expect(triggerText()).toContain('6 selected');
+    expect(triggerText()).toBe('6 selected');
   });
 
-  it('substitutes every {count} token in the placeholder', () => {
-    build({ collapsePlaceholder: '{count} of many ({count})' });
-    component.writeValue([1, 2, 3, 4, 5, 6]);
-    fixture.detectChanges();
+  it('substitutes every {count} token in the placeholder', async () => {
+    await build({ collapsePlaceholder: '{count} of many ({count})' });
+    await select([1, 2, 3, 4, 5, 6]);
 
-    expect(component.collapseSummaryText).toBe('6 of many (6)');
+    expect(triggerText()).toBe('6 of many (6)');
   });
 
-  it('falls back to "{count} selected" when collapse is enabled via threshold only', () => {
-    build({ collapseThreshold: 2 });
-    component.writeValue([1, 2, 3]);
-    fixture.detectChanges();
+  it('falls back to "{count} selected" when collapse is enabled via threshold only', async () => {
+    await build({ collapseThreshold: 2 });
+    await select([1, 2, 3]);
 
-    expect(component.collapseEnabled).toBeTrue();
-    expect(component.isCollapsed).toBeTrue();
-    expect(component.collapseSummaryText).toBe('3 selected');
+    expect(chips().length).toBe(1);
+    expect(triggerText()).toBe('3 selected');
   });
 
-  it('honours an explicit collapseThreshold instead of the default', () => {
-    build({ collapseThreshold: 3, collapsePlaceholder: '{count} chosen' });
-    component.writeValue([1, 2, 3]);
-    fixture.detectChanges();
-    expect(component.isCollapsed).toBeFalse();
+  it('honours an explicit collapseThreshold instead of the default', async () => {
+    await build({ collapseThreshold: 3, collapsePlaceholder: '{count} chosen' });
+    await select([1, 2, 3]);
+    expect(chips().length).toBe(3);
 
-    component.writeValue([1, 2, 3, 4]);
-    fixture.detectChanges();
-    expect(component.isCollapsed).toBeTrue();
-    expect(component.collapseSummaryText).toBe('4 chosen');
+    await select([1, 2, 3, 4]);
+    expect(triggerText()).toBe('4 chosen');
   });
 
-  it('says everything is selected as soon as it is, whatever the threshold', () => {
-    // The whole point of the prop: a short option list never reaches a threshold, so without
-    // this a fully-selected three-option field could only ever render three chips to count.
-    build({ allSelectedPlaceholder: 'All selected', collapseThreshold: 99 });
-    component.writeValue([1, 2, 3, 4, 5, 6]);
-    fixture.detectChanges();
+  it('says everything is selected as soon as it is, whatever the threshold', async () => {
+    // A short option list never reaches a threshold, so without this a fully-selected
+    // three-option field could only ever render three chips to count.
+    await build({ allSelectedPlaceholder: 'All selected', collapseThreshold: 99 });
+    await select([1, 2, 3, 4, 5, 6]);
 
-    expect(component.allSelected).toBeTrue();
-    expect(component.isCollapsed).toBeTrue();
-    expect(component.collapseSummaryText).toBe('All selected');
-    expect(triggerText()).toContain('All selected');
+    expect(chips().length).toBe(1);
+    expect(triggerText()).toBe('All selected');
   });
 
-  it('enables collapsing on its own, with no other collapse prop set', () => {
-    build({ allSelectedPlaceholder: 'All selected' });
+  it('enables collapsing on its own, with no other collapse prop set', async () => {
+    await build({ allSelectedPlaceholder: 'All selected' });
+    await select([1, 2, 3, 4, 5, 6]);
 
-    expect(component.collapseEnabled).toBeTrue();
+    expect(triggerText()).toBe('All selected');
   });
 
-  it('goes back to chips the moment one option is deselected', () => {
-    build({ allSelectedPlaceholder: 'All selected' });
-    component.writeValue([1, 2, 3, 4, 5, 6]);
-    fixture.detectChanges();
-    expect(component.isCollapsed).toBeTrue();
+  it('goes back to chips the moment one option is deselected', async () => {
+    await build({ allSelectedPlaceholder: 'All selected' });
+    await select([1, 2, 3, 4, 5, 6]);
 
-    component.writeValue([1, 2, 3, 4, 5]);
-    fixture.detectChanges();
+    await select([1, 2, 3, 4, 5]);
 
     // Five of six is under the default threshold, so the summary must not linger.
-    expect(component.allSelected).toBeFalse();
-    expect(component.isCollapsed).toBeFalse();
+    expect(chips().length).toBe(5);
   });
 
-  it('prefers the all-selected summary over the count one', () => {
-    build({ allSelectedPlaceholder: 'All selected', collapsePlaceholder: '{count} selected' });
-    component.writeValue([1, 2, 3, 4, 5, 6]);
-    fixture.detectChanges();
-    expect(component.collapseSummaryText).toBe('All selected');
+  it('prefers the all-selected summary over the count one, and hands back below the full set', async () => {
+    await build({
+      allSelectedPlaceholder: 'All selected',
+      collapsePlaceholder: '{count} selected',
+      collapseThreshold: 4,
+    });
+    await select([1, 2, 3, 4, 5, 6]);
+    expect(triggerText()).toBe('All selected');
 
-    // ...and hands back to the count summary below the full set.
-    component.writeValue([1, 2, 3, 4, 5, 6].slice(0, 6));
-    component.writeValue([1, 2, 3, 4, 5]);
-    fixture.detectChanges();
-    expect(component.collapseSummaryText).toBe('5 selected');
+    await select([1, 2, 3, 4, 5]);
+    expect(triggerText()).toBe('5 selected');
   });
 
-  it('substitutes {count} in the all-selected summary too', () => {
-    build({ allSelectedPlaceholder: 'All {count} selected' });
-    component.writeValue([1, 2, 3, 4, 5, 6]);
-    fixture.detectChanges();
+  it('substitutes {count} in the all-selected summary too', async () => {
+    await build({ allSelectedPlaceholder: 'All {count} selected' });
+    await select([1, 2, 3, 4, 5, 6]);
 
-    expect(component.collapseSummaryText).toBe('All 6 selected');
+    expect(triggerText()).toBe('All 6 selected');
   });
 
-  it('never claims everything is selected when there is nothing to select', () => {
-    // "All of them" is a claim about nothing on an empty select, and an empty selection of
-    // zero options would otherwise satisfy a naive length comparison.
-    build({ allSelectedPlaceholder: 'All selected', options: [] });
-    component.writeValue([]);
-    fixture.detectChanges();
+  it('never claims everything is selected when there is nothing to select', async () => {
+    // An empty selection of zero options would otherwise satisfy a naive length comparison.
+    await build({ allSelectedPlaceholder: 'All selected', options: [] });
+    await select([]);
 
-    expect(component.allSelected).toBeFalse();
-    expect(component.isCollapsed).toBeFalse();
+    expect(triggerText()).not.toContain('All selected');
   });
 
   /**
@@ -519,44 +553,41 @@ describe('MnMultiSelect (collapse to count summary)', () => {
       return chips()[0].querySelector('button') as HTMLElement;
     }
 
-    it('keeps the selection when the chip body is clicked', () => {
-      build({});
-      component.writeValue([1, 2]);
-      fixture.detectChanges();
+    it('keeps the selection when the chip body is clicked', async () => {
+      await build({});
+      await select([1, 2]);
 
       // The label span, i.e. the bulk of the chip's surface.
       const label = chips()[0].querySelector('span') as HTMLElement;
       label.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
-      expect(component.selectedValues).toEqual([1, 2]);
+      expect(fixture.componentInstance.value()).toEqual([1, 2]);
+      expect(chips().length).toBe(2);
     });
 
-    it('lets a chip-body click through to the trigger so it toggles the panel', () => {
-      build({ mobileSheet: false });
-      component.writeValue([1, 2]);
-      fixture.detectChanges();
+    it('lets a chip-body click through to the trigger so it toggles the panel', async () => {
+      await build({ mobileSheet: false });
+      await select([1, 2]);
 
       chips()[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
-      expect(component.isOpen).toBeTrue();
-      expect(component.selectedValues).toEqual([1, 2]);
-      component.close();
-      fixture.detectChanges();
+      expect(isOpen(fixture)).toBe(true);
+      expect(fixture.componentInstance.value()).toEqual([1, 2]);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await fixture.whenStable();
     });
 
-    it('removes the option from the × button, without toggling the panel', () => {
-      build({ mobileSheet: false });
-      component.writeValue([1, 2]);
-      fixture.detectChanges();
+    it('removes the option from the × button, without toggling the panel', async () => {
+      await build({ mobileSheet: false });
+      await select([1, 2]);
 
       firstChipRemoveButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
-      expect(component.selectedValues).toEqual([2]);
-      // removeOption stops propagation, so the trigger's toggle never sees the click.
-      expect(component.isOpen).toBeFalse();
+      expect(fixture.componentInstance.value()).toEqual([2]);
+      expect(isOpen(fixture)).toBe(false);
     });
   });
 });
@@ -572,21 +603,19 @@ describe('MnMultiSelect (collapse to count summary)', () => {
 @Component({
   standalone: true,
   imports: [MnMultiSelect],
-  changeDetection: ChangeDetectionStrategy.Eager,
-  template: ` <mn-lib-multi-select [props]="props"></mn-lib-multi-select> `,
+  template: ` <mn-lib-multi-select [props]="props()"></mn-lib-multi-select> `,
 })
 class SheetHostComponent {
   /** Props for the multi-select under test; each spec overrides before first render. */
-  props: MnMultiSelectProps = {
+  readonly props = signal<MnMultiSelectProps>({
     id: 'sheet-ms',
     label: 'Members',
     options: [],
-  };
+  });
 }
 
 describe('MnMultiSelect (mobile sheet and search threshold)', () => {
   let fixture: ComponentFixture<SheetHostComponent>;
-  let component: MnMultiSelect;
 
   /** Builds `count` distinct options, enough to cross whichever threshold is under test. */
   function optionsOfLength(count: number): MnMultiSelectOption[] {
@@ -598,7 +627,7 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
    * than resizing) keeps the layout under test independent of the runner's window.
    */
   function stubViewport(narrow: boolean): void {
-    spyOn(window, 'matchMedia').and.returnValue({
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
       matches: narrow,
       media: '',
       onchange: null,
@@ -640,22 +669,25 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
     return panel()?.querySelector('mn-lib-input-field input') ?? null;
   }
 
-  /** Rebuilds the fixture so per-test prop tweaks are picked up before first render. */
-  function build(props: Partial<MnMultiSelectProps>): void {
+  /**
+   * Builds the host with per-test props and opens the list.
+   * @param props - Props merged over the defaults.
+   */
+  async function openWith(props: Partial<MnMultiSelectProps>): Promise<void> {
     fixture = TestBed.createComponent(SheetHostComponent);
-    fixture.componentInstance.props = { ...fixture.componentInstance.props, ...props };
-    fixture.detectChanges();
-    component = fixture.debugElement.query(By.directive(MnMultiSelect)).componentInstance;
+    fixture.componentInstance.props.set({ ...fixture.componentInstance.props(), ...props });
+    await fixture.whenStable();
+    await clickTrigger(fixture);
+  }
+
+  /** Closes the list with Escape. */
+  async function closeWithEscape(): Promise<void> {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
   }
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [SheetHostComponent],
-      providers: [
-        { provide: MnConfigService, useValue: configStub },
-        { provide: MnLanguageService, useValue: languageStub },
-      ],
-    }).compileComponents();
+    await configure(SheetHostComponent);
   });
 
   afterEach(() => {
@@ -668,90 +700,65 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
   describe('search threshold', () => {
     beforeEach(() => stubViewport(false));
 
-    it('hides the search input just below the default threshold of 8', () => {
-      build({ options: optionsOfLength(7) });
-      component.toggle();
-      fixture.detectChanges();
-
-      expect(component.isSearchable).toBeFalse();
+    it('hides the search input just below the default threshold of 8', async () => {
+      await openWith({ options: optionsOfLength(7) });
       expect(searchInput()).toBeNull();
     });
 
-    it('auto-enables the search input at the default threshold of 8', () => {
-      build({ options: optionsOfLength(8) });
-      component.toggle();
-      fixture.detectChanges();
-
-      expect(component.isSearchable).toBeTrue();
+    it('auto-enables the search input at the default threshold of 8', async () => {
+      await openWith({ options: optionsOfLength(8) });
       expect(searchInput()).not.toBeNull();
     });
 
-    it('lets an explicit searchable:false suppress search on a long list', () => {
-      build({ options: optionsOfLength(20), searchable: false });
-      component.toggle();
-      fixture.detectChanges();
-
-      expect(component.isSearchable).toBeFalse();
+    it('lets an explicit searchable:false suppress search on a long list', async () => {
+      await openWith({ options: optionsOfLength(20), searchable: false });
       expect(searchInput()).toBeNull();
     });
 
-    it('lets an explicit searchable:true force search on a short list', () => {
-      build({ options: optionsOfLength(2), searchable: true });
-      component.toggle();
-      fixture.detectChanges();
-
-      expect(component.isSearchable).toBeTrue();
+    it('lets an explicit searchable:true force search on a short list', async () => {
+      await openWith({ options: optionsOfLength(2), searchable: true });
       expect(searchInput()).not.toBeNull();
     });
 
-    it('honours a custom searchThreshold instead of the default', () => {
-      build({ options: optionsOfLength(3), searchThreshold: 3 });
-      component.toggle();
-      fixture.detectChanges();
-
-      expect(component.isSearchable).toBeTrue();
+    it('honours a custom searchThreshold instead of the default', async () => {
+      await openWith({ options: optionsOfLength(3), searchThreshold: 3 });
       expect(searchInput()).not.toBeNull();
     });
 
-    it('still filters the option list through the auto-enabled input', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      component.onSearch('Option 1');
-      fixture.detectChanges();
+    it('still filters the option list through the auto-enabled input', async () => {
+      await openWith({ options: optionsOfLength(10) });
+
+      await type(fixture, searchInput()!, 'Option 1');
 
       // "Option 1" and "Option 10" — a substring match, so both survive.
-      expect(component.filteredOptions.map((o) => o.label)).toEqual(['Option 1', 'Option 10']);
+      const labels = Array.from(panel()!.querySelectorAll('[role="option"]')).map((o) =>
+        o.textContent?.trim(),
+      );
+      expect(labels).toEqual(['Option 1', 'Option 10']);
     });
   });
 
   describe('narrow viewport', () => {
     beforeEach(() => stubViewport(true));
 
-    it('renders the panel as a sheet with a backdrop', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
+    it('renders the panel as a sheet with a backdrop', async () => {
+      await openWith({ options: optionsOfLength(10) });
 
-      expect(component.isSheet).toBeTrue();
       expect(sheet()).not.toBeNull();
       expect(backdrop()).not.toBeNull();
     });
 
-    it('portals the sheet host to document.body so its fixed chrome anchors to the viewport', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
+    it('portals the sheet host to document.body so its fixed chrome anchors to the viewport', async () => {
+      await openWith({ options: optionsOfLength(10) });
 
       // The whole mn-bottom-sheet host (backdrop + container) is relocated as one unit.
       expect(sheetHost()!.parentElement).toBe(document.body);
-      expect(sheetHost()!.contains(backdrop())).toBeTrue();
-      expect(sheetHost()!.contains(panel())).toBeTrue();
+      expect(sheetHost()!.contains(backdrop())).toBe(true);
+      expect(sheetHost()!.contains(panel())).toBe(true);
     });
 
-    it('drops the trigger-relative inline position that only the anchored panel needs', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
+    it('drops the trigger-relative inline position that only the anchored panel needs', async () => {
+      await openWith({ options: optionsOfLength(10) });
 
       const el = panel()!;
       expect(el.style.top).toBe('');
@@ -759,37 +766,32 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
       expect(el.style.width).toBe('');
     });
 
-    it('stays open on scroll and resize, which the soft keyboard triggers', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
+    it('stays open on scroll and resize, which the soft keyboard triggers', async () => {
+      await openWith({ options: optionsOfLength(10) });
 
       // Focusing the search field fires `resize` on Android; closing there would
       // dismiss the sheet the instant the user tries to search.
-      component.onWindowScrollOrResize();
-      fixture.detectChanges();
+      window.dispatchEvent(new Event('resize'));
+      window.dispatchEvent(new Event('scroll'));
+      await fixture.whenStable();
 
-      expect(component.isOpen).toBeTrue();
+      expect(isOpen(fixture)).toBe(true);
       expect(panel()).not.toBeNull();
     });
 
-    it('closes on an outside click and tears down both overlays', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
+    it('closes on an outside click and tears down both overlays', async () => {
+      await openWith({ options: optionsOfLength(10) });
 
       document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
-      expect(component.isOpen).toBeFalse();
+      expect(isOpen(fixture)).toBe(false);
       expect(panel()).toBeNull();
       expect(backdrop()).toBeNull();
     });
 
-    it('removes both overlays when destroyed while open', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
+    it('removes both overlays when destroyed while open', async () => {
+      await openWith({ options: optionsOfLength(10) });
 
       fixture.destroy();
 
@@ -797,95 +799,55 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
       expect(backdrop()).toBeNull();
     });
 
-    it('locks body scroll while open and restores the previous value on close', () => {
+    it('locks body scroll while open and restores the previous value on close', async () => {
       document.body.style.overflow = 'auto';
-      build({ options: optionsOfLength(10) });
-
-      component.toggle();
-      fixture.detectChanges();
+      await openWith({ options: optionsOfLength(10) });
       expect(document.body.style.overflow).toBe('hidden');
 
-      component.close();
-      fixture.detectChanges();
+      await closeWithEscape();
       expect(document.body.style.overflow).toBe('auto');
 
       document.body.style.overflow = '';
     });
 
-    it('captures a min-height floor once the sheet has opened', async () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
+    it('captures a min-height floor once the sheet has opened, and re-measures on the next open', async () => {
+      await openWith({ options: optionsOfLength(10) });
+      // The floor is measured on the next frame, so it is not set yet.
+      expect(sheet()!.style.minHeight).toBe('');
 
-      // The floor is measured on the next frame, so it is still null synchronously.
-      expect(component.sheetFloorPx).toBeNull();
+      await frame();
+      await fixture.whenStable();
+      expect(sheet()!.style.minHeight).toMatch(/px$/);
 
-      await new Promise<void>((r) => requestAnimationFrame(() => r()));
-      fixture.detectChanges();
-
-      expect(component.sheetFloorPx).not.toBeNull();
-      expect(component.sheetFloorPx!).toBeGreaterThanOrEqual(0);
+      await closeWithEscape();
+      await clickTrigger(fixture);
+      expect(sheet()!.style.minHeight, 'cleared on close').toBe('');
     });
 
-    it('clears the floor when the sheet closes so the next open re-measures', async () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
-      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    it('keeps the anchored panel when mobileSheet is disabled', async () => {
+      await openWith({ options: optionsOfLength(10), mobileSheet: false });
 
-      component.close();
-      fixture.detectChanges();
-
-      expect(component.sheetFloorPx).toBeNull();
-    });
-
-    it('keeps the anchored panel when mobileSheet is disabled', () => {
-      build({ options: optionsOfLength(10), mobileSheet: false });
-      component.toggle();
-      fixture.detectChanges();
-
-      expect(component.isSheet).toBeFalse();
       expect(backdrop()).toBeNull();
       // Anchored on whichever side of the trigger has room; exactly one of top/bottom is a pixel value.
       expect(
         /px$/.test(anchoredPanel()!.style.top) !== /px$/.test(anchoredPanel()!.style.bottom),
-      ).toBeTrue();
+      ).toBe(true);
     });
   });
 
   describe('wide viewport', () => {
     beforeEach(() => stubViewport(false));
 
-    it('keeps the trigger-anchored panel and renders no backdrop', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
+    it('keeps the trigger-anchored panel, renders no backdrop and leaves body scroll alone', async () => {
+      await openWith({ options: optionsOfLength(10) });
 
-      expect(component.isSheet).toBeFalse();
       expect(sheet()).toBeNull();
       expect(backdrop()).toBeNull();
+      expect(document.body.style.overflow).toBe('');
       // Anchored on whichever side of the trigger has room; exactly one of top/bottom is a pixel value.
       expect(
         /px$/.test(anchoredPanel()!.style.top) !== /px$/.test(anchoredPanel()!.style.bottom),
-      ).toBeTrue();
-    });
-
-    it('leaves body scroll untouched', () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
-
-      expect(document.body.style.overflow).toBe('');
-    });
-
-    it('never captures a sheet floor for the anchored panel', async () => {
-      build({ options: optionsOfLength(10) });
-      component.toggle();
-      fixture.detectChanges();
-      await new Promise<void>((r) => requestAnimationFrame(() => r()));
-      fixture.detectChanges();
-
-      expect(component.sheetFloorPx).toBeNull();
+      ).toBe(true);
     });
   });
 });
@@ -897,12 +859,10 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
  * `searchThreshold` options, so its placeholder appears on screen without anyone
  * opting in, and the trigger's empty text and the "nothing matched" line likewise.
  * Each has to resolve through the config layer and a conventional translation key
- * before falling back to English, or an app can only translate them by repeating the
- * same literal at every instance — which is how they stayed English here.
+ * before falling back to English.
  */
 describe('MnMultiSelect (own labels)', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let component: MnMultiSelect;
 
   /** Translations the language stub reports as defined for this spec. */
   let bundle: Record<string, string>;
@@ -910,34 +870,40 @@ describe('MnMultiSelect (own labels)', () => {
   /** Config the config stub resolves for the multi-select in this spec. */
   let config: Record<string, string>;
 
-  /** Builds the component with the current `bundle`/`config`, opened and rendered. */
+  /**
+   * Builds the component with the current `bundle`/`config`.
+   * @param props - Props merged over the defaults.
+   */
   async function build(props?: Partial<MnMultiSelectProps>): Promise<void> {
-    await TestBed.configureTestingModule({
-      imports: [HostComponent],
-      providers: [
-        { provide: MnConfigService, useValue: { resolve: () => config as never } },
-        {
-          provide: MnLanguageService,
-          useValue: {
-            locale$: new Subject<string>().asObservable(),
-            translate: (key: string) => bundle[key] ?? key,
-            t: (key: string) => bundle[key] ?? key,
-            translateIfPresent: (key: string) => bundle[key],
-          } as Partial<MnLanguageService>,
-        },
-      ],
-    }).compileComponents();
-
+    await configure(
+      HostComponent,
+      {
+        locale$: new Subject<string>().asObservable(),
+        translate: (key: string) => bundle[key] ?? key,
+        t: (key: string) => bundle[key] ?? key,
+        translateIfPresent: (key: string) => bundle[key],
+      },
+      { resolve: () => config as never },
+    );
     fixture = TestBed.createComponent(HostComponent);
-    if (props) {
-      fixture.componentInstance.props = { ...fixture.componentInstance.props, ...props };
-    }
-    fixture.detectChanges();
-    component = fixture.debugElement.query(By.directive(MnMultiSelect)).componentInstance;
+    if (props) fixture.componentInstance.props.set({ ...PORTAL_PROPS, ...props });
+    await fixture.whenStable();
+  }
+
+  /** The search box inside the open panel. */
+  const search = (): HTMLInputElement =>
+    document.getElementById('test-ms-search') as HTMLInputElement;
+
+  /** The text the closed trigger shows. */
+  const triggerText = (): string => triggerOf(fixture).textContent!.trim();
+
+  /** Types a query nobody matches and returns the panel's text. */
+  async function emptyListText(): Promise<string> {
+    await type(fixture, search(), 'zzz');
+    return document.getElementById('test-ms-listbox')!.textContent!.trim();
   }
 
   beforeEach(() => {
-    TestBed.resetTestingModule();
     bundle = {};
     config = {};
   });
@@ -949,60 +915,53 @@ describe('MnMultiSelect (own labels)', () => {
 
   it('falls back to English when nothing is configured and no key is defined', async () => {
     await build();
+    expect(triggerText()).toBe('Select...');
 
-    expect(component.searchPlaceholderLabel).toBe('Search...');
-    expect(component.placeholderLabel).toBe('Select...');
-    expect(component.noOptionsLabel).toBe('No options found');
+    await clickTrigger(fixture);
+    expect(search().getAttribute('placeholder')).toBe('Search...');
+    expect(await emptyListText()).toBe('No options found');
   });
 
-  it('uses the conventional keys once the app defines them', async () => {
+  it('uses the conventional keys once the app defines them, on the placeholder and the aria-label', async () => {
     bundle = {
       'mnMultiSelect.search': 'Zoeken...',
       'mnMultiSelect.placeholder': 'Selecteer...',
       'mnMultiSelect.noOptions': 'Geen opties gevonden',
     };
     await build();
+    expect(triggerText()).toBe('Selecteer...');
 
-    expect(component.searchPlaceholderLabel).toBe('Zoeken...');
-    expect(component.placeholderLabel).toBe('Selecteer...');
-    expect(component.noOptionsLabel).toBe('Geen opties gevonden');
+    await clickTrigger(fixture);
+    expect(search().getAttribute('placeholder')).toBe('Zoeken...');
+    expect(search().getAttribute('aria-label')).toBe('Zoeken...');
+    expect(await emptyListText()).toBe('Geen opties gevonden');
   });
 
   it('prefers resolved config over the conventional key', async () => {
     bundle = { 'mnMultiSelect.search': 'from key' };
     config = { searchPlaceholder: 'from config' };
     await build();
+    await clickTrigger(fixture);
 
-    expect(component.searchPlaceholderLabel).toBe('from config');
+    expect(search().getAttribute('placeholder')).toBe('from config');
   });
 
   it('prefers an explicit prop over both config and the key', async () => {
     bundle = { 'mnMultiSelect.search': 'from key' };
     config = { searchPlaceholder: 'from config' };
     await build({ searchPlaceholder: 'from props' });
+    await clickTrigger(fixture);
 
-    expect(component.searchPlaceholderLabel).toBe('from props');
-  });
-
-  it('puts the resolved search placeholder on the rendered input', async () => {
-    bundle = { 'mnMultiSelect.search': 'Zoeken...' };
-    await build();
-    component.toggle();
-    fixture.detectChanges();
-
-    const input = document.getElementById('test-ms-search') as HTMLInputElement | null;
-    expect(input).withContext('search input should render when searchable').not.toBeNull();
-    expect(input!.getAttribute('placeholder')).toBe('Zoeken...');
-    expect(input!.getAttribute('aria-label')).toBe('Zoeken...');
+    expect(search().getAttribute('placeholder')).toBe('from props');
   });
 
   it('resolves the collapsed summary through the key, keeping the count token', async () => {
     bundle = { 'mnMultiSelect.selectedCount': '{count} geselecteerd' };
     await build({ collapseThreshold: 1 });
-    component.toggleOption({ label: 'Alpha', value: 'a' } as MnMultiSelectOption);
-    component.toggleOption({ label: 'Beta', value: 'b' } as MnMultiSelectOption);
+    fixture.componentInstance.value.set(['a', 'b']);
+    await fixture.whenStable();
 
-    expect(component.collapseSummaryText).toBe('2 geselecteerd');
+    expect(triggerText()).toBe('2 geselecteerd');
   });
 });
 
@@ -1013,11 +972,10 @@ describe('MnMultiSelect (own labels)', () => {
  */
 describe('MnMultiSelect (keyboard)', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let component: MnMultiSelect;
 
   /** The combobox trigger. */
   function trigger(): HTMLElement {
-    return fixture.nativeElement.querySelector('[role="combobox"]');
+    return triggerOf(fixture);
   }
 
   /** The rendered options in the portalled panel. */
@@ -1031,25 +989,18 @@ describe('MnMultiSelect (keyboard)', () => {
    * @param key - The KeyboardEvent key value.
    * @returns The event, to check whether the field claimed it.
    */
-  function press(target: HTMLElement, key: string): KeyboardEvent {
+  async function press(target: HTMLElement, key: string): Promise<KeyboardEvent> {
     const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
     target.dispatchEvent(event);
-    fixture.detectChanges();
+    await fixture.whenStable();
     return event;
   }
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [HostComponent],
-      providers: [
-        { provide: MnConfigService, useValue: configStub },
-        { provide: MnLanguageService, useValue: languageStub },
-      ],
-    }).compileComponents();
-
+    await configure(HostComponent);
     fixture = TestBed.createComponent(HostComponent);
-    fixture.detectChanges();
-    component = fixture.debugElement.query(By.directive(MnMultiSelect)).componentInstance;
+    await fixture.whenStable();
+    await bringTriggerIntoView(fixture);
   });
 
   afterEach(() => {
@@ -1057,54 +1008,57 @@ describe('MnMultiSelect (keyboard)', () => {
     document.getElementById('test-ms-shield')?.remove();
   });
 
-  it('opens on ArrowDown with the first option active and no option in the Tab order', () => {
-    const event = press(trigger(), 'ArrowDown');
+  it('opens on ArrowDown with the first option active and no option in the Tab order', async () => {
+    const event = await press(trigger(), 'ArrowDown');
 
-    expect(event.defaultPrevented).toBeTrue();
-    expect(component.isOpen).toBeTrue();
+    expect(event.defaultPrevented).toBe(true);
+    expect(isOpen(fixture)).toBe(true);
     expect(trigger().getAttribute('aria-activedescendant')).toBe('test-ms-option-0');
-    expect(options().every((option) => option.getAttribute('tabindex') === null)).toBeTrue();
+    expect(options().every((option) => option.getAttribute('tabindex') === null)).toBe(true);
   });
 
-  it('toggles the active option with Enter and Space and stays open', () => {
-    press(trigger(), 'ArrowDown');
-    press(trigger(), 'ArrowDown');
+  it('toggles the active option with Enter and Space and stays open', async () => {
+    await press(trigger(), 'ArrowDown');
+    await press(trigger(), 'ArrowDown');
 
-    const enter = press(trigger(), 'Enter');
-    expect(enter.defaultPrevented).toBeTrue();
-    expect(component.selectedValues).toEqual(['b']);
-    expect(component.isOpen).toBeTrue();
+    const enter = await press(trigger(), 'Enter');
+    expect(enter.defaultPrevented).toBe(true);
+    expect(fixture.componentInstance.value()).toEqual(['b']);
+    expect(isOpen(fixture)).toBe(true);
 
-    press(trigger(), 'ArrowDown');
-    press(trigger(), ' ');
-    expect(component.selectedValues).toEqual(['b', 'c']);
+    await press(trigger(), 'ArrowDown');
+    await press(trigger(), ' ');
+    expect(fixture.componentInstance.value()).toEqual(['b', 'c']);
 
-    press(trigger(), ' ');
-    expect(component.selectedValues).withContext('Space again removes it').toEqual(['b']);
+    await press(trigger(), ' ');
+    expect(fixture.componentInstance.value(), 'Space again removes it').toEqual(['b']);
   });
 
-  it('skips options blocked by maxSelections', () => {
-    fixture.componentInstance.props = { ...fixture.componentInstance.props, maxSelections: 1 };
-    fixture.detectChanges();
+  it('skips options blocked by maxSelections', async () => {
+    fixture.componentInstance.props.set({ ...PORTAL_PROPS, maxSelections: 1 });
+    await fixture.whenStable();
 
-    press(trigger(), 'ArrowDown');
-    press(trigger(), 'Enter');
-    expect(component.selectedValues).toEqual(['a']);
+    await press(trigger(), 'ArrowDown');
+    await press(trigger(), 'Enter');
+    expect(fixture.componentInstance.value()).toEqual(['a']);
 
-    press(trigger(), 'ArrowDown');
-    expect(component.activeIndex).withContext('Beta and Gamma are blocked at the maximum').toBe(0);
+    await press(trigger(), 'ArrowDown');
+    expect(
+      trigger().getAttribute('aria-activedescendant'),
+      'Beta and Gamma are blocked at the maximum',
+    ).toBe('test-ms-option-0');
   });
 
-  it('closes on Escape and ignores keys pressed on a chip remove button', () => {
-    press(trigger(), 'ArrowDown');
-    press(trigger(), 'Enter');
-    press(trigger(), 'Escape');
-    expect(component.isOpen).toBeFalse();
+  it('closes on Escape and ignores keys pressed on a chip remove button', async () => {
+    await press(trigger(), 'ArrowDown');
+    await press(trigger(), 'Enter');
+    await press(trigger(), 'Escape');
+    expect(isOpen(fixture)).toBe(false);
 
     const remove = trigger().querySelector('button') as HTMLElement;
-    const event = press(remove, 'ArrowDown');
-    expect(event.defaultPrevented).toBeFalse();
-    expect(component.isOpen).toBeFalse();
+    const event = await press(remove, 'ArrowDown');
+    expect(event.defaultPrevented).toBe(false);
+    expect(isOpen(fixture)).toBe(false);
   });
 });
 
@@ -1113,29 +1067,220 @@ describe('MnMultiSelect (keyboard)', () => {
  * page read "Remove Bardienst"; it now resolves mnMultiSelect.removeOption like every other label.
  */
 describe('MnMultiSelect remove label', () => {
-  let component: MnMultiSelect;
+  /**
+   * Renders the select with Alpha chosen and returns its chip's remove button.
+   * @param language - The language service stand-in.
+   */
+  async function removeButton(language: Partial<MnLanguageService>): Promise<HTMLElement> {
+    await configure(HostComponent, language);
+    const fixture = TestBed.createComponent(HostComponent);
+    fixture.componentInstance.value.set(['a']);
+    await fixture.whenStable();
+    return triggerOf(fixture).querySelector('button') as HTMLElement;
+  }
+
+  it('falls back to English when the app defines no key', async () => {
+    expect((await removeButton(languageStub)).getAttribute('aria-label')).toBe('Remove Alpha');
+  });
+
+  it('uses the translated template with the option filled in', async () => {
+    const button = await removeButton({
+      ...languageStub,
+      translateIfPresent: (key: string) =>
+        key === 'mnMultiSelect.removeOption' ? '{label} verwijderen' : undefined,
+    });
+    expect(button.getAttribute('aria-label')).toBe('Alpha verwijderen');
+  });
+});
+
+/** The event types of the open-only dismissal listeners. */
+const DISMISS_TYPES = ['click', 'keydown', 'scroll', 'resize'];
+
+/** One dismissal-type `addEventListener`/`removeEventListener` call on `document` or `window`. */
+type GlobalListenerCall = {
+  target: 'document' | 'window';
+  type: string;
+  listener: unknown;
+};
+
+/**
+ * Records every dismissal-type listener added to or removed from `document` and `window` from now
+ * on, still installing and removing them for real.
+ * @returns The calls seen so far, live.
+ */
+function trackGlobalListeners(): {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+} {
+  const added: GlobalListenerCall[] = [];
+  const removed: GlobalListenerCall[] = [];
+  const targets: ['document' | 'window', EventTarget][] = [
+    ['document', document],
+    ['window', window],
+  ];
+  // The real methods come from the prototype, never from `target`: if a spy from an earlier test
+  // were still installed there, binding `target.addEventListener` would bind that spy, and this
+  // implementation would call itself until the stack overflows.
+  const { addEventListener: add, removeEventListener: remove } = EventTarget.prototype;
+  for (const [name, target] of targets) {
+    vi.spyOn(target, 'addEventListener').mockImplementation(
+      (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
+        if (DISMISS_TYPES.includes(type)) added.push({ target: name, type, listener });
+        add.call(target, type, listener, options as AddEventListenerOptions);
+      },
+    );
+    vi.spyOn(target, 'removeEventListener').mockImplementation(
+      (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
+        if (DISMISS_TYPES.includes(type)) removed.push({ target: name, type, listener });
+        remove.call(target, type, listener, options as EventListenerOptions);
+      },
+    );
+  }
+  return { added, removed };
+}
+
+/**
+ * Whether every listener in `added` was removed again with the same target, type and function.
+ * @param calls - The tracked calls.
+ * @returns True when nothing is left installed.
+ */
+function allRemoved(calls: {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+}): boolean {
+  return calls.added.every((a) =>
+    calls.removed.some(
+      (r) => r.target === a.target && r.type === a.type && r.listener === a.listener,
+    ),
+  );
+}
+
+/**
+ * The document click, Escape and window scroll/resize listeners exist only while the panel is
+ * open. As host listeners they lived for the component's whole life, and in a zoneless app every
+ * one of those events then marked the view and ticked the app, open or not.
+ */
+describe('MnMultiSelect (open-only global listeners)', () => {
+  let fixture: ComponentFixture<HostComponent>;
+  let calls: {
+    added: GlobalListenerCall[];
+    removed: GlobalListenerCall[];
+  };
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [HostComponent],
-      providers: [
-        { provide: MnConfigService, useValue: configStub },
-        { provide: MnLanguageService, useValue: languageStub },
-      ],
-    }).compileComponents();
-    const fixture = TestBed.createComponent(HostComponent);
-    fixture.detectChanges();
-    component = fixture.debugElement.query(By.directive(MnMultiSelect)).componentInstance;
+    await configure(HostComponent);
+    // Installed before the component exists, so a listener added at creation would show.
+    calls = trackGlobalListeners();
+    fixture = TestBed.createComponent(HostComponent);
+    await fixture.whenStable();
   });
 
-  it('falls back to English when the app defines no key', () => {
-    expect(component.removeOptionLabel({ label: 'Alpha', value: 'a' })).toBe('Remove Alpha');
+  afterEach(() => {
+    document.getElementById('test-ms-listbox')?.remove();
+    document.getElementById('test-ms-shield')?.remove();
   });
 
-  it('uses the translated template with the option filled in', () => {
-    spyOn(languageStub as MnLanguageService, 'translateIfPresent').and.callFake((key: string) =>
-      key === 'mnMultiSelect.removeOption' ? '{label} verwijderen' : undefined,
+  it('adds no document or window listener while closed', () => {
+    document.body.click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    window.dispatchEvent(new Event('scroll'));
+
+    expect(calls.added).toEqual([]);
+  });
+
+  it('listens while open and closes on an outside click', async () => {
+    await clickTrigger(fixture);
+
+    const installed = calls.added.map((c) => `${c.target}:${c.type}`);
+    expect(installed).toContain('document:click');
+    expect(installed).toContain('document:keydown');
+    expect(installed).toContain('window:scroll');
+    expect(installed).toContain('window:resize');
+
+    document.body.click();
+    await fixture.whenStable();
+
+    expect(isOpen(fixture)).toBe(false);
+  });
+
+  it('removes every listener on close', async () => {
+    await clickTrigger(fixture);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+
+    expect(calls.added.length).toBeGreaterThan(0);
+    expect(allRemoved(calls)).toBe(true);
+  });
+
+  it('removes every listener when destroyed while open', async () => {
+    await clickTrigger(fixture);
+
+    fixture.destroy();
+
+    expect(allRemoved(calls)).toBe(true);
+  });
+});
+
+/** Host binding the multi-select to a reactive control, for writes the form makes itself. */
+@Component({
+  standalone: true,
+  imports: [MnMultiSelect, ReactiveFormsModule],
+  template: `<mn-lib-multi-select [props]="props()" [formControl]="control"></mn-lib-multi-select>`,
+})
+class ControlHostComponent {
+  /** The control the field is bound to. */
+  readonly control = new FormControl<string[] | null>(null);
+  /** The field's props. */
+  readonly props = signal<MnMultiSelectProps>({ ...PORTAL_PROPS, id: 'ctl-ms' });
+}
+
+describe('MnMultiSelect (selection the form writes in)', () => {
+  let fixture: ComponentFixture<ControlHostComponent>;
+
+  /** The labels of the chips the trigger shows, in order. */
+  const chipLabels = (): string[] =>
+    Array.from(fixture.nativeElement.querySelectorAll('#ctl-ms > div > span > span[title]')).map(
+      (label) => (label as HTMLElement).textContent!.trim(),
     );
-    expect(component.removeOptionLabel({ label: 'Alpha', value: 'a' })).toBe('Alpha verwijderen');
+
+  beforeEach(async () => {
+    await configure(ControlHostComponent);
+    fixture = TestBed.createComponent(ControlHostComponent);
+    await fixture.whenStable();
+  });
+
+  it('lists the chips in option order, not selection order', async () => {
+    fixture.componentInstance.control.setValue(['c', 'a']);
+    await fixture.whenStable();
+
+    expect(chipLabels()).toEqual(['Alpha', 'Gamma']);
+  });
+
+  it('sees an array the form changed in place and wrote back', async () => {
+    const value = ['a'];
+    fixture.componentInstance.control.setValue(value);
+    await fixture.whenStable();
+    expect(chipLabels()).toEqual(['Alpha']);
+
+    value.push('b');
+    fixture.componentInstance.control.setValue(value);
+    await fixture.whenStable();
+
+    expect(chipLabels()).toEqual(['Alpha', 'Beta']);
+  });
+
+  it('shows a selected value once its option arrives', async () => {
+    fixture.componentInstance.control.setValue(['d']);
+    await fixture.whenStable();
+    expect(chipLabels()).toEqual([]);
+
+    const props = fixture.componentInstance.props();
+    fixture.componentInstance.props.set({
+      ...props,
+      options: [...props.options, { label: 'Delta', value: 'd' }],
+    });
+    await fixture.whenStable();
+
+    expect(chipLabels()).toEqual(['Delta']);
   });
 });

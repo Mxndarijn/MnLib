@@ -11,7 +11,7 @@
     }
   </div>
   <div class="grid grid-cols-7 gap-1 auto-rows-[minmax(92px,auto)]">
-    @for (item of monthItems; track item.date.getTime()) {
+    @for (item of monthItems; track item.key) {
       <div
         class="flex flex-col gap-1 min-h-0 overflow-hidden rounded-xl p-1.5 cursor-pointer transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary motion-reduce:transition-none"
         [class.opacity-40]="!item.isCurrentMonth"
@@ -19,10 +19,10 @@
         (click)="onDayClick(item.date)"
         tabindex="0"
         role="gridcell"
-        [attr.aria-label]="item.date.toDateString()">
+        [attr.aria-label]="item.ariaLabel">
         <span class="text-[13px] font-bold leading-none tabular-nums" [class.text-primary]="item.isToday">{{ item.dayNumber }}</span>
         <div class="flex flex-col gap-0.5 min-h-0">
-          @for (event of item.events.slice(0, 3); track $index) {
+          @for (event of item.visibleEvents; track $index) {
             <div
               class="flex items-center overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-[11px] leading-tight"
               [style.background-color]="'color-mix(in oklab, ' + event.color.primaryColor + ' 18%, var(--color-base-100, #fff))'"
@@ -35,9 +35,9 @@
           <!-- Overflow indicator. Styled as a pill that lights up on hover so it
                reads as actionable; the whole cell already navigates to the Day
                view for this date on click / Enter, where every event is listed. -->
-          @if (item.events.length > 3) {
+          @if (item.overflowCount > 0) {
             <span class="mt-0.5 inline-flex w-fit items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold opacity-60 transition-colors hover:bg-base-300 hover:opacity-100 motion-reduce:transition-none">
-              +{{ item.events.length - 3 }} {{ moreEventsLabel }}
+              +{{ item.overflowCount }} {{ moreEventsLabel }}
             </span>
           }
         </div>

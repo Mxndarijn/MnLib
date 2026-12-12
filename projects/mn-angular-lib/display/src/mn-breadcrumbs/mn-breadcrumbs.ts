@@ -1,10 +1,4 @@
-import {
-  Component,
-  EventEmitter,
-  inject,
-  Input,
-  Output,
-} from '@angular/core';
+import { Component, computed, EventEmitter, inject, input, Output } from '@angular/core';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { MnLanguageService, MnTranslatePipe } from 'mn-angular-lib/core';
 import { MnBreadcrumbItem, MnBreadcrumbsData } from './mn-breadcrumbsTypes';
@@ -45,7 +39,7 @@ export class MnBreadcrumbs {
   protected readonly icons = ICONS;
 
   /** Trail crumbs and Back-fallback configuration. */
-  @Input() data: MnBreadcrumbsData = { items: [] };
+  readonly data = input<MnBreadcrumbsData>({ items: [] });
 
   /** Emits the crumb that was clicked (non-current crumbs only). */
   @Output() crumbClick = new EventEmitter<MnBreadcrumbItem>();
@@ -60,14 +54,35 @@ export class MnBreadcrumbs {
   /** Resolves this component's own labels against the app's bundle. */
   private readonly lang = inject(MnLanguageService);
 
-  /** Resolved tailwind-variants slot functions for the current size. */
-  get styles() {
-    return mnBreadcrumbsVariants({ size: this.data.size, collapsible: this.collapsesToParent });
-  }
+  /** Whether the parent crumb replaces the trail below `sm`. */
+  private readonly collapses = computed(
+    () => this.data().collapse !== 'never' && (this.data().items?.length ?? 0) > 1,
+  );
+
+  /**
+   * Resolved class strings of every slot, recomputed only when the size or the collapse mode
+   * changes rather than on every change-detection pass, so tailwind-variants runs once per
+   * configuration.
+   */
+  protected readonly classes = computed(() => {
+    const styles = mnBreadcrumbsVariants({
+      size: this.data().size,
+      collapsible: this.collapses(),
+    });
+    return {
+      root: styles.root(),
+      list: styles.list(),
+      link: styles.link(),
+      current: styles.current(),
+      separator: styles.separator(),
+      back: styles.back(),
+      collapsed: styles.collapsed(),
+    };
+  });
 
   /** Whether the parent crumb replaces the trail below `sm`. */
   get collapsesToParent(): boolean {
-    return this.data.collapse !== 'never' && (this.data.items?.length ?? 0) > 1;
+    return this.collapses();
   }
 
   /**
@@ -79,7 +94,8 @@ export class MnBreadcrumbs {
     if (!this.collapsesToParent) {
       return null;
     }
-    return this.data.items[this.data.items.length - 2];
+    const items = this.data().items;
+    return items[items.length - 2];
   }
 
   /**
@@ -95,7 +111,7 @@ export class MnBreadcrumbs {
 
   /** Whether a linkable trail should render (vs the Back fallback). */
   get hasTrail(): boolean {
-    return (this.data.items?.length ?? 0) > 0;
+    return (this.data().items?.length ?? 0) > 0;
   }
 
   /**
@@ -108,15 +124,16 @@ export class MnBreadcrumbs {
    * not happened to define it.
    */
   get backLabel(): string {
-    if (this.data.backLabel) {
-      return this.lang.translate(this.data.backLabel);
+    const backLabel = this.data().backLabel;
+    if (backLabel) {
+      return this.lang.translate(backLabel);
     }
     return this.lang.translateIfPresent(MnBreadcrumbs.BACK_LABEL_KEY) ?? 'Back';
   }
 
   /** The last crumb is the current page and is rendered as plain text. */
   isCurrent(index: number): boolean {
-    return index === this.data.items.length - 1;
+    return index === this.data().items.length - 1;
   }
 
   /** Runs a crumb's own callback and notifies listeners of the click. */
@@ -131,7 +148,7 @@ export class MnBreadcrumbs {
    */
   onBack(): void {
     this.back.emit();
-    if (!this.data.backHref) {
+    if (!this.data().backHref) {
       window.history.back();
     }
   }

@@ -6,14 +6,19 @@
       [attr.role]="v.alert.kind === 'error' ? 'alert' : null"
       [class.dragging]="v.dragging"
       [class.leaving]="v.leaving"
+      [class.paused]="isPaused(v)"
       [style.touch-action]="touchAction"
       [style.transform]="itemTransform(v)"
       [style.opacity]="itemOpacity(v)"
       (pointerdown)="onPointerDown($event, v)"
-      (pointermove)="onPointerMove($event, v)"
-      (pointerup)="onPointerUp($event, v)"
-      (pointercancel)="onPointerUp($event, v)"
+      (pointerenter)="onPointerEnter(v)"
+      (pointerleave)="onPointerLeave(v)"
+      (focusin)="onFocusIn(v)"
+      (focusout)="onFocusOut($event, v)"
     >
+      <!-- Only pointerdown is bound for the swipe: the move/up/cancel listeners are attached
+           natively for the length of a drag, so hovering a toast runs no change detection.
+           Hover and focus hold the auto-dismiss (and freeze the countdown bar). -->
       <div class="mn-alert-inner">
         @if (template) {
           <ng-container
@@ -21,7 +26,7 @@
             [ngTemplateOutletContext]="contextFor(v.alert)">
           </ng-container>
         } @else {
-          <div [class.extra]="v.alert.cssClass" [class]="getAlertClasses(v.alert)" class="relative overflow-hidden">
+          <div [class]="getAlertClasses(v.alert)" class="relative overflow-hidden">
             <div class="flex-1 min-w-0 pr-8">
               <h4 class="font-semibold text-sm">{{ v.alert.title }}</h4>
               @if (v.alert.subTitle) {

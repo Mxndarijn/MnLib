@@ -45,14 +45,14 @@
           <div class="absolute left-0 top-0 -translate-x-2 -translate-y-1/2 rounded-full bg-error px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-error-content shadow">{{ currentTimeLabel }}</div>
         </div>
       }
-      @for (event of displayEvents; track $index) {
+      @for (item of eventLayouts; track item.key) {
         <div class="z-[1] min-h-0 overflow-hidden rounded-lg p-0.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-          [style.grid-row]="getEventRow(event)"
-          [style.grid-column]="getEventColumn(event)"
-             (click)="onEventClick(event)"
-             (keyup.enter)="onEventClick(event)"
+          [style.grid-row]="item.gridRow"
+          [style.grid-column]="item.gridColumn"
+             (click)="onEventClick(item.event)"
+             (keyup.enter)="onEventClick(item.event)"
              tabindex="0">
-          <mn-calendar-event [customComponent]="calendarEventComponent" [event]="event"></mn-calendar-event>
+          <mn-calendar-event [customComponent]="calendarEventComponent" [event]="item.event"></mn-calendar-event>
         </div>
       }
     </div>

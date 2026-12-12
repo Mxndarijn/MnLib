@@ -1,5 +1,4 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import {
   CALENDAR_DATE_FORMATTER,
@@ -39,14 +38,13 @@ function event(hour = 10): CalendarEvent {
  * Regression coverage for the time range written after an await, and for
  * reformatting when the parent reuses the row with a new event (track $index).
  */
-describe('UpcomingEventRowComponent (zoneless change detection)', () => {
+describe('UpcomingEventRowComponent', () => {
   let fixture: ComponentFixture<UpcomingEventRowComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [UpcomingEventRowComponent],
       providers: [
-        provideZonelessChangeDetection(),
         { provide: CALENDAR_DATE_FORMATTER, useValue: asyncFormatter },
         { provide: MnLanguageService, useClass: LanguageStub },
       ],

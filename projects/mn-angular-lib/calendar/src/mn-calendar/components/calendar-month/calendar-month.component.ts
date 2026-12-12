@@ -1,4 +1,4 @@
-﻿import {
+import {
   ChangeDetectorRef,
   Component,
   EventEmitter,
@@ -17,9 +17,24 @@ import {
   MonthItem,
   resolveCalendarConfig,
 } from 'mn-angular-lib/calendar-core';
-import { CalendarDateFormatter } from 'mn-angular-lib/calendar-core';
+import { CALENDAR_DATE_FORMATTER, CalendarDateFormatter } from 'mn-angular-lib/calendar-core';
 import { DefaultCalendarDateFormatter } from 'mn-angular-lib/calendar-core';
 import { MnLanguageService } from 'mn-angular-lib/core';
+
+/** Most event chips a month cell shows before collapsing the rest into "+N more". */
+const MAX_VISIBLE_EVENTS = 3;
+
+/** A month cell with everything its template needs resolved when the grid is built. */
+type MonthCell = MonthItem & {
+  /** Stable `@for` key (the date's timestamp). */
+  key: number;
+  /** The first {@link MAX_VISIBLE_EVENTS} events, rendered as chips. */
+  visibleEvents: CalendarEvent[];
+  /** Number of events beyond {@link visibleEvents}; `0` hides the overflow pill. */
+  overflowCount: number;
+  /** Accessible name of the cell. */
+  ariaLabel: string;
+};
 
 /**
  * Month grid view showing a 7Ã—6 grid of day cells.
@@ -57,7 +72,7 @@ export class CalendarMonthComponent implements OnInit, OnDestroy {
   /** Emits the date of a clicked day cell. */
   @Output() dayClicked = new EventEmitter<Date>();
 
-  monthItems: MonthItem[] = [];
+  monthItems: MonthCell[] = [];
   /** Short weekday column headers (e.g. "Mon"), kept compact for the narrow columns. */
   weekdayLabels: string[];
   /** Word shown after the "+N" overflow count (e.g. "more"), from config. */
@@ -65,10 +80,12 @@ export class CalendarMonthComponent implements OnInit, OnDestroy {
 
   private events: CalendarEvent[] = [];
   private destroy$ = new Subject<void>();
-  private formatter: CalendarDateFormatter;
+  /** Date formatter; the consumer's {@link CALENDAR_DATE_FORMATTER} when provided. */
+  private readonly formatter: CalendarDateFormatter =
+    inject<CalendarDateFormatter | null>(CALENDAR_DATE_FORMATTER, { optional: true }) ??
+    new DefaultCalendarDateFormatter();
 
   constructor() {
-    this.formatter = new DefaultCalendarDateFormatter();
     this.weekdayLabels = DEFAULT_CALENDAR_CONFIG.shortDayNames;
   }
 
@@ -111,21 +128,6 @@ export class CalendarMonthComponent implements OnInit, OnDestroy {
     this.dayClicked.emit(date);
   }
 
-  /** trackBy for day name headers. */
-  trackByDayName(index: number): number {
-    return index;
-  }
-
-  /** trackBy for month grid cells. */
-  trackByMonthItem(_index: number, item: MonthItem): number {
-    return item.date.getTime();
-  }
-
-  /** trackBy for event dots. */
-  trackByEventDot(_index: number, event: CalendarEvent): string {
-    return event.id;
-  }
-
   /** Builds the 42-cell month grid (6 rows Ã— 7 columns). */
   private buildMonth() {
     if (!this.focusDay) return;
@@ -158,7 +160,8 @@ export class CalendarMonthComponent implements OnInit, OnDestroy {
     }
   }
 
-  private createMonthItem(date: Date, isCurrentMonth: boolean, today: Date): MonthItem {
+  /** Builds one cell, resolving its events, overflow count and label up front. */
+  private createMonthItem(date: Date, isCurrentMonth: boolean, today: Date): MonthCell {
     const isToday = this.formatter.isSameDay(date, today);
     const dayEvents = this.events.filter(
       (e) =>
@@ -173,6 +176,10 @@ export class CalendarMonthComponent implements OnInit, OnDestroy {
       isCurrentMonth,
       isToday,
       events: dayEvents,
+      key: date.getTime(),
+      visibleEvents: dayEvents.slice(0, MAX_VISIBLE_EVENTS),
+      overflowCount: Math.max(0, dayEvents.length - MAX_VISIBLE_EVENTS),
+      ariaLabel: date.toDateString(),
     };
   }
 }

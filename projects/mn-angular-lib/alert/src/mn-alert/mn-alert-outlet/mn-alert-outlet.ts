@@ -7,6 +7,7 @@ import {mnAlertVariants} from '../mn-alertVariants';
 import {MnButton} from 'mn-angular-lib/button';
 import {MnLanguageService} from 'mn-angular-lib/core';
 
+/** Context handed to a custom alert template: the alert and a callback that dismisses it. */
 export type MnAlertTemplateContext = {
   $implicit: MnAlert;
   alert: MnAlert;
@@ -29,8 +30,16 @@ type MnAlertView = {
   drag: number;
   /** Final offset (px) along the swipe axis the card flings to when a swipe dismisses it. */
   fling: number;
+  /** True while a pointer rests on the card. */
+  hovered: boolean;
+  /** True while focus is inside the card. */
+  focused: boolean;
 };
 
+/**
+ * Renders the alert store as a stack of toasts: swipe or flick to dismiss, a countdown bar,
+ * and an auto-dismiss that pauses while a toast is hovered or focused.
+ */
 @Component({
   selector: 'mn-alert-outlet',
   standalone: true,
@@ -91,6 +100,7 @@ export class MnAlertOutletComponent {
     return this.lang.translateIfPresent('mnAlert.close') ?? 'Close';
   }
 
+  /** Optional template replacing the default card body. */
   @Input() template?: TemplateRef<MnAlertTemplateContext>;
 
   /** The view-layer mirror of the store's alerts, retaining alerts mid-leave. A signal so
@@ -112,9 +122,11 @@ export class MnAlertOutletComponent {
   private readonly exitTimers = new Map<MnAlertId, ReturnType<typeof setTimeout>>();
 
   /** The single active swipe, or null. Only one card is dragged at a time. `startCoord`
-   *  and the samples are taken along the active axis (Y when vertical, else X). */
+   *  and the samples are taken along the active axis (Y when vertical, else X). `el` is the
+   *  card, which carries the move/up listeners for the length of the drag. */
   private activeDrag: {
     view: MnAlertView;
+    el: HTMLElement;
     startCoord: number;
     lastSample: { c: number; t: number };
     prevSample: { c: number; t: number };
@@ -128,13 +140,33 @@ export class MnAlertOutletComponent {
     this.destroyRef.onDestroy(() => {
       this.exitTimers.forEach(t => clearTimeout(t));
       this.exitTimers.clear();
+      if (this.activeDrag) this.detachDragListeners(this.activeDrag.el);
+      this.activeDrag = null;
     });
   }
 
+  /** Native `pointermove` listener, attached to the dragged card only while a drag is live,
+   *  so hovering a toast never runs change detection. */
+  private readonly dragMoveListener = (event: PointerEvent): void => {
+    if (this.activeDrag) this.onPointerMove(event, this.activeDrag.view);
+  };
+
+  /** Native `pointerup`/`pointercancel` listener, attached only while a drag is live. */
+  private readonly dragEndListener = (event: PointerEvent): void => {
+    if (this.activeDrag) this.onPointerUp(event, this.activeDrag.view);
+  };
+
+  /** Tracks cards by alert id. */
   trackById = (_: number, v: MnAlertView) => v.alert.id;
 
-  getAlertClasses(a: MnAlert) {
-    return mnAlertVariants({kind: a.kind, variant: a.variant});
+  /**
+   * The card's classes: the kind/variant styling plus the caller's `cssClass`, merged so a
+   * caller's utility (say a background) wins over the variant's conflicting one.
+   * @param a The alert.
+   * @returns One class string for the card.
+   */
+  getAlertClasses(a: MnAlert): string {
+    return mnAlertVariants({kind: a.kind, variant: a.variant, class: a.cssClass});
   }
 
   /**
@@ -148,6 +180,11 @@ export class MnAlertOutletComponent {
     return typeof duration === 'number' && duration > 0 ? duration : null;
   }
 
+  /**
+   * The context for a custom template.
+   * @param a The alert.
+   * @returns The alert and its dismiss callback.
+   */
   contextFor(a: MnAlert) {
     return {
       $implicit: a,
@@ -162,9 +199,7 @@ export class MnAlertOutletComponent {
     this.store.dismiss(id);
   }
 
-  // =========================
   // Store → view reconciliation
-  // =========================
 
   /** Reconciles the view list against the store: appends new alerts, updates the alert
    *  reference for still-present ones, and marks vanished ones as leaving (they stay in the
@@ -186,7 +221,9 @@ export class MnAlertOutletComponent {
     }
     for (const a of alerts) {
       if (!existing.has(a.id)) {
-        next.push({alert: a, leaving: false, dragging: false, drag: 0, fling: 0});
+        next.push({
+          alert: a, leaving: false, dragging: false, drag: 0, fling: 0, hovered: false, focused: false,
+        });
       }
     }
     this.views.set(next);
@@ -206,6 +243,10 @@ export class MnAlertOutletComponent {
     this.exitTimers.set(v.alert.id, timer);
   }
 
+  /**
+   * Drops a card once its leave animation has run.
+   * @param id The alert.
+   */
   private removeView(id: MnAlertId): void {
     const timer = this.exitTimers.get(id);
     if (timer) {
@@ -215,27 +256,107 @@ export class MnAlertOutletComponent {
     this.views.update(list => list.filter(v => v.alert.id !== id));
   }
 
-  // =========================
-  // Swipe-to-dismiss
-  // =========================
+  // Pause on hover and focus
 
+  /**
+   * Holds the alert's auto-dismiss while a pointer rests on it, so it cannot vanish while
+   * being read (WCAG 2.2.1).
+   * @param v The card.
+   */
+  onPointerEnter(v: MnAlertView): void {
+    v.hovered = true;
+    this.syncPause(v);
+  }
+
+  /**
+   * Lets the countdown run on (for the time it had left) once the pointer leaves.
+   * @param v The card.
+   */
+  onPointerLeave(v: MnAlertView): void {
+    v.hovered = false;
+    this.syncPause(v);
+  }
+
+  /**
+   * Holds the auto-dismiss while focus is inside the alert (its close button, or a control
+   * in a custom template).
+   * @param v The card.
+   */
+  onFocusIn(v: MnAlertView): void {
+    v.focused = true;
+    this.syncPause(v);
+  }
+
+  /**
+   * Resumes once focus has left the alert; moving between controls inside it does not count.
+   * @param event The focusout.
+   * @param v The card.
+   */
+  onFocusOut(event: FocusEvent, v: MnAlertView): void {
+    const card = event.currentTarget as HTMLElement | null;
+    const next = event.relatedTarget as Node | null;
+    if (card && next && card.contains(next)) return;
+    v.focused = false;
+    this.syncPause(v);
+  }
+
+  /**
+   * Whether the card's countdown is held, which also freezes its countdown bar.
+   * @param v The card.
+   * @returns True while hovered or focused.
+   */
+  isPaused(v: MnAlertView): boolean {
+    return v.hovered || v.focused;
+  }
+
+  /**
+   * Pauses or resumes the store countdown to match the card's hover/focus state.
+   * @param v The card.
+   */
+  private syncPause(v: MnAlertView): void {
+    if (v.leaving) return;
+    if (this.isPaused(v)) {
+      this.store.pause(v.alert.id);
+    } else {
+      this.store.resume(v.alert.id);
+    }
+  }
+
+  // Swipe-to-dismiss
+
+  /**
+   * Arms a swipe on a card and only now starts listening for its moves and release.
+   * @param event The pointerdown.
+   * @param v The card.
+   */
   onPointerDown(event: PointerEvent, v: MnAlertView): void {
     if (v.leaving) return;
     // Don't hijack a press that begins on an interactive control inside the alert.
     if ((event.target as HTMLElement).closest('button, a, input, textarea, select')) return;
     if (event.button !== undefined && event.button !== 0) return;
 
+    const el = event.currentTarget as HTMLElement;
+    if (this.activeDrag) this.detachDragListeners(this.activeDrag.el);
     const coord = this.axisCoord(event);
     this.activeDrag = {
       view: v,
+      el,
       startCoord: coord,
       lastSample: {c: coord, t: event.timeStamp},
       prevSample: {c: coord, t: event.timeStamp},
     };
     v.dragging = true;
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+    el.setPointerCapture?.(event.pointerId);
+    el.addEventListener('pointermove', this.dragMoveListener);
+    el.addEventListener('pointerup', this.dragEndListener);
+    el.addEventListener('pointercancel', this.dragEndListener);
   }
 
+  /**
+   * Follows the pointer along the swipe axis, writing the offset straight to the card.
+   * @param event The pointermove.
+   * @param v The card being dragged.
+   */
   onPointerMove(event: PointerEvent, v: MnAlertView): void {
     const drag = this.activeDrag;
     if (!drag || drag.view !== v) return;
@@ -246,12 +367,19 @@ export class MnAlertOutletComponent {
     v.drag = this.vertical ? Math.min(0, delta) : Math.max(0, delta);
     drag.prevSample = drag.lastSample;
     drag.lastSample = {c: this.axisCoord(event), t: event.timeStamp};
+    this.paint(drag.el, v);
   }
 
-  onPointerUp(event: PointerEvent, v: MnAlertView): void {
+  /**
+   * Ends a swipe: flings the card away on a long drag or a flick, otherwise springs it back.
+   * @param _event The pointerup or pointercancel.
+   * @param v The card being dragged.
+   */
+  onPointerUp(_event: PointerEvent, v: MnAlertView): void {
     const drag = this.activeDrag;
     if (!drag || drag.view !== v) return;
     this.activeDrag = null;
+    this.detachDragListeners(drag.el);
     v.dragging = false;
 
     if (this.shouldDismiss(drag, v)) {
@@ -265,11 +393,43 @@ export class MnAlertOutletComponent {
       // Snap back to rest; the wrapper's transition eases the offset → 0.
       v.drag = 0;
     }
-    // Notify: pointerup is template-bound (schedules CD), but the leave/snap mutations live
-    // on the view object — re-set the signal so the new transform is reflected reliably.
+    // The release arrives on a native listener, which schedules no change detection: paint
+    // the new state at once (so the snap-back or fling starts this frame) and re-set the
+    // signal so the template catches up with the mutations on the view object.
+    this.paint(drag.el, v);
     this.views.update(list => [...list]);
   }
 
+  /**
+   * Drops a card's drag listeners.
+   * @param el The card.
+   */
+  private detachDragListeners(el: HTMLElement): void {
+    el.removeEventListener('pointermove', this.dragMoveListener);
+    el.removeEventListener('pointerup', this.dragEndListener);
+    el.removeEventListener('pointercancel', this.dragEndListener);
+  }
+
+  /**
+   * Writes a card's transform, opacity and dragging class straight to the DOM, with the same
+   * values the template bindings derive, so a drag never needs change detection and the two
+   * never disagree.
+   * @param el The card.
+   * @param v Its view state.
+   */
+  private paint(el: HTMLElement, v: MnAlertView): void {
+    el.style.transform = this.itemTransform(v) ?? '';
+    const opacity = this.itemOpacity(v);
+    el.style.opacity = opacity === null ? '' : String(opacity);
+    el.classList.toggle('dragging', v.dragging);
+  }
+
+  /**
+   * Whether a release dismisses: a long drag, or a fast flick past a minimum distance.
+   * @param drag The swipe that just ended.
+   * @param v The card.
+   * @returns True to dismiss.
+   */
   private shouldDismiss(
     drag: NonNullable<typeof this.activeDrag>,
     v: MnAlertView
@@ -281,9 +441,7 @@ export class MnAlertOutletComponent {
       && Math.abs(v.drag) > MnAlertOutletComponent.FLICK_MIN_DISTANCE;
   }
 
-  // =========================
   // Template style helpers
-  // =========================
 
   /** Offset transform for a card: the fling target while leaving via swipe, otherwise the
    *  live drag offset, translated along the active axis. Returns null when neither applies,
@@ -303,14 +461,25 @@ export class MnAlertOutletComponent {
     return 1 - progress * (1 - MnAlertOutletComponent.DRAG_OPACITY_FLOOR);
   }
 
+  /**
+   * A translate along the active swipe axis.
+   * @param px The offset.
+   * @returns The CSS transform.
+   */
   private translate(px: number): string {
     return this.vertical ? `translateY(${px}px)` : `translateX(${px}px)`;
   }
 
+  /**
+   * The pointer coordinate along the active swipe axis.
+   * @param event The pointer event.
+   * @returns clientY when vertical, else clientX.
+   */
   private axisCoord(event: PointerEvent): number {
     return this.vertical ? event.clientY : event.clientX;
   }
 
+  /** The viewport size along the swipe axis, the distance a flung card travels. */
   private viewportExtent(): number {
     if (typeof window === 'undefined') return 400;
     return this.vertical ? window.innerHeight : window.innerWidth;
@@ -329,6 +498,7 @@ export class MnAlertOutletComponent {
     return isIOS || isTouchMac || isMac;
   }
 
+  /** Whether the user asked the OS for reduced motion. */
   private prefersReducedMotion(): boolean {
     return typeof window !== 'undefined'
       && typeof window.matchMedia === 'function'

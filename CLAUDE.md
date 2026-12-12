@@ -21,7 +21,7 @@ npx ng build mn-angular-lib --configuration production
 npx ng build                              # demo-app
 
 # Test (library only)
-npx ng test mn-angular-lib --watch=false --browsers=ChromeHeadless
+npx ng test mn-angular-lib --watch=false   # Vitest, headless Chromium; rules in docs/TESTING.md
 
 # Lint
 npx ng lint mn-angular-lib                # errors exit nonzero

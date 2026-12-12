@@ -1,5 +1,4 @@
 import {
-  AfterViewChecked,
   AfterViewInit,
   ChangeDetectorRef,
   Component,
@@ -70,7 +69,7 @@ function tabUrlKey(label: string): string {
   imports: [MnTranslatePipe, CommonModule, MnBadge, MnSkeleton, LucideDynamicIcon],
   templateUrl: './mn-tab.component.html',
 })
-export class MnTabComponent implements DoCheck, AfterViewInit, AfterViewChecked, OnDestroy {
+export class MnTabComponent implements DoCheck, AfterViewInit, OnDestroy {
   /**
    * Router the active tab is written to. Optional: a tab bar used outside a
    * routed application still works, it just has no URL to mirror into.
@@ -180,8 +179,20 @@ export class MnTabComponent implements DoCheck, AfterViewInit, AfterViewChecked,
   /** The currently active tab item. */
   currentActive?: MnTabItem;
 
-  /** Watches the wrapper and the tab row so the fade re-evaluates on width or content changes. */
+  /**
+   * Watches the wrapper, the tab row and every tab (or skeleton tab) in it, so the fade and the
+   * indicator re-evaluate on a viewport change, a relabelled tab or a badge appearing. The row
+   * itself keeps its parent's width while its tabs overflow inside it, so only the tabs' own boxes
+   * reveal a change to the scrollable extent.
+   */
   private resizeObserver?: ResizeObserver;
+
+  /**
+   * Watches the tab row's children, so a tab that is added or removed (permission-gated tabs,
+   * skeleton → loaded) is observed by {@link resizeObserver} and re-evaluates the fade. Replaces a
+   * per-check `scrollWidth` read that forced a reflow on every application tick.
+   */
+  private mutationObserver?: MutationObserver;
 
   /**
    * Whether the tab bar is loading and should render skeleton tabs, from
@@ -226,14 +237,16 @@ export class MnTabComponent implements DoCheck, AfterViewInit, AfterViewChecked,
 
   /**
    * Starts watching the scroll wrapper so the edge fade stays honest. A scroll
-   * moves the fade to whichever side now hides tabs; a resize (viewport change)
-   * or a change to the tab row's width (tabs added, relabelled, skeleton →
-   * loaded) re-checks whether either edge overflows at all.
+   * moves the fade to whichever side now hides tabs; a resize (viewport change),
+   * a change to a tab's width (relabelled, badge count) or a tab added or removed
+   * (tabs arriving late, skeleton → loaded) re-checks whether either edge
+   * overflows at all. Layout is only read when one of those observers fires,
+   * never on a plain change-detection pass.
    */
   ngAfterViewInit(): void {
     const el = this.scrollContainer?.nativeElement;
     if (!el) return;
-    this.resizeObserver = new ResizeObserver(() => {
+    const resizeObserver = new ResizeObserver(() => {
       this.updateEdgeFades();
       // Tabs may have reflowed (viewport change, justified widths); snap the
       // indicator to the new geometry — animating a resize tick reads as jank.
@@ -241,37 +254,49 @@ export class MnTabComponent implements DoCheck, AfterViewInit, AfterViewChecked,
       // and fires this observer, and snapping there kills the slide it triggered.
       if (!this.sliding) this.updateIndicator(false);
     });
-    this.resizeObserver.observe(el);
-    if (el.firstElementChild) this.resizeObserver.observe(el.firstElementChild);
+    this.resizeObserver = resizeObserver;
+    resizeObserver.observe(el);
+    const list = this.tabList?.nativeElement;
+    if (list) {
+      resizeObserver.observe(list);
+      this.observeTabs(list);
+      this.mutationObserver = new MutationObserver((records) => {
+        for (const record of records) {
+          record.removedNodes.forEach((node) => {
+            if (node instanceof Element) resizeObserver.unobserve(node);
+          });
+        }
+        // Newly observed tabs report their first size on the next frame, which re-runs the fade
+        // and the indicator; a removal alone reports nothing, so evaluate the fade now as well.
+        this.observeTabs(list);
+        this.updateEdgeFades();
+      });
+      this.mutationObserver.observe(list, { childList: true });
+    }
     this.updateEdgeFades();
     // Place the indicator on the default tab without a slide-in from zero.
     this.updateIndicator(false);
   }
 
-  /** Wrapper geometry (`scrollWidth:clientWidth`) at the last fade evaluation. */
-  private lastFadeGeometry = '';
-
   /**
-   * Re-evaluates the edge fade when the wrapper's scrollable extent changes without its box
-   * changing. {@link resizeObserver} only sees border-box changes, and the tab row is a
-   * block-level flex container that keeps its parent's width while its tabs overflow inside it,
-   * so tabs that arrive after init (permission-gated tabs, badge counts, skeleton → loaded) grow
-   * `scrollWidth` without firing it; until a resize or scroll the fade stayed off. Two property
-   * reads per pass; the repaint only runs when they moved.
+   * Hands every element child of the tab row except the sliding indicator to
+   * {@link resizeObserver}. Observing an element twice is a no-op, so this is safe to call after
+   * every mutation. The indicator is skipped: its width animates on every slide, and reacting to
+   * those frames would snap the slide it belongs to.
+   * @param list - The tab row element.
    */
-  ngAfterViewChecked(): void {
-    const el = this.scrollContainer?.nativeElement;
-    if (!el) return;
-    const geometry = `${el.scrollWidth}:${el.clientWidth}`;
-    if (geometry === this.lastFadeGeometry) return;
-    this.lastFadeGeometry = geometry;
-    this.updateEdgeFades();
+  private observeTabs(list: HTMLElement): void {
+    const indicator = this.indicator?.nativeElement;
+    for (const child of Array.from(list.children)) {
+      if (child !== indicator) this.resizeObserver?.observe(child);
+    }
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
     this.queryParamsSub?.unsubscribe();
     this.resizeObserver?.disconnect();
+    this.mutationObserver?.disconnect();
     if (this.indicatorFrame !== undefined) cancelAnimationFrame(this.indicatorFrame);
     if (this.slidingTimer !== undefined) clearTimeout(this.slidingTimer);
   }

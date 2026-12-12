@@ -2,7 +2,7 @@
      the picked choice is announced as pressed rather than as a plain button
      nobody can tell the state of. Not a radiogroup — these are buttons that act
      immediately, not a value being edited inside a form. -->
-<div [attr.aria-label]="groupLabel" [class]="styles.root()" role="group">
+<div [attr.aria-label]="groupLabel" [class]="rootClass" role="group">
   @for (item of dataSource.items; track item.value) {
     <!-- Each segment is an mn-button: the active one a filled primary button, the
          rest ghost buttons, so the control shares the button's sizes, colours and

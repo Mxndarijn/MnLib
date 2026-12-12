@@ -1,19 +1,19 @@
-<nav [attr.aria-label]="navLabel" [class]="styles.root()">
+<nav [attr.aria-label]="navLabel" [class]="classes().root">
   @if (hasTrail) {
-    <ol [class]="styles.list()">
-      @for (item of data.items; track $index; let first = $first) {
+    <ol [class]="classes().list">
+      @for (item of data().items; track $index; let first = $first) {
         @if (!first) {
-          <li aria-hidden="true" [class]="styles.separator()">
+          <li aria-hidden="true" [class]="classes().separator">
             <svg [size]="14" [lucideIcon]="icons.ChevronRight"></svg>
           </li>
         }
         <li class="inline-flex items-center">
           @if (isCurrent($index)) {
-            <span aria-current="page" [class]="styles.current()">{{ item.label | mnTranslate }}</span>
+            <span aria-current="page" [class]="classes().current">{{ item.label | mnTranslate }}</span>
           } @else if (item.href) {
-            <a [attr.href]="item.href" [class]="styles.link()" (click)="onCrumb(item)">{{ item.label | mnTranslate }}</a>
+            <a [attr.href]="item.href" [class]="classes().link" (click)="onCrumb(item)">{{ item.label | mnTranslate }}</a>
           } @else {
-            <button type="button" [class]="styles.link()" (click)="onCrumb(item)">{{ item.label | mnTranslate }}</button>
+            <button type="button" [class]="classes().link" (click)="onCrumb(item)">{{ item.label | mnTranslate }}</button>
           }
         </li>
       }
@@ -25,24 +25,24 @@
     -->
     @if (parentCrumb; as parent) {
       @if (parent.href) {
-        <a [attr.href]="parent.href" [class]="styles.collapsed()" (click)="onCrumb(parent)">
+        <a [attr.href]="parent.href" [class]="classes().collapsed" (click)="onCrumb(parent)">
           <svg [size]="16" [lucideIcon]="icons.ChevronLeft"></svg>
           {{ parent.label | mnTranslate }}
         </a>
       } @else {
-        <button type="button" [class]="styles.collapsed()" (click)="onCrumb(parent)">
+        <button type="button" [class]="classes().collapsed" (click)="onCrumb(parent)">
           <svg [size]="16" [lucideIcon]="icons.ChevronLeft"></svg>
           {{ parent.label | mnTranslate }}
         </button>
       }
     }
-  } @else if (data.backHref) {
-    <a [attr.href]="data.backHref" [class]="styles.back()" (click)="onBack()">
+  } @else if (data().backHref) {
+    <a [attr.href]="data().backHref" [class]="classes().back" (click)="onBack()">
       <svg [size]="16" [lucideIcon]="icons.ChevronLeft"></svg>
       {{ backLabel }}
     </a>
   } @else {
-    <button type="button" [class]="styles.back()" (click)="onBack()">
+    <button type="button" [class]="classes().back" (click)="onBack()">
       <svg [size]="16" [lucideIcon]="icons.ChevronLeft"></svg>
       {{ backLabel }}
     </button>

@@ -116,12 +116,15 @@ export class CalendarEventLayoutService {
   /**
    * Assigns a `width` (column span) to each event, expanding it to fill
    * unused columns to its right within the overlapping group.
+   *
+   * The scan window parameters are kept for API compatibility; the width only
+   * depends on the overlapping events themselves.
    */
-  assignWidthsToEvents(events: CalendarEvent[], scanStart: Date, scanEnd: Date): void {
+  assignWidthsToEvents(events: CalendarEvent[], _scanStart?: Date, _scanEnd?: Date): void {
     for (const event of events) {
       const overlapping = this.getAllEventsOnSpecificTime(events, event.startTime, event.endTime);
       const maxCol = Math.max(...overlapping.map(e => e.column ?? 0));
-      const biggestPossible = this.findBiggestPossibleWidth(event, events, scanStart, scanEnd);
+      const biggestPossible = this.findBiggestPossibleWidth(event, events);
       event.width = Math.max(1, biggestPossible);
 
       if ((event.column ?? 0) + event.width > maxCol + 1) {
@@ -147,12 +150,7 @@ export class CalendarEventLayoutService {
   }
 
   /** Computes the maximum width an event can span without overlapping a neighbour to its right. */
-  private findBiggestPossibleWidth(
-    event: CalendarEvent,
-    allEvents: CalendarEvent[],
-    _scanStart: Date,
-    _scanEnd: Date
-  ): number {
+  private findBiggestPossibleWidth(event: CalendarEvent, allEvents: CalendarEvent[]): number {
     const overlapping = this.getAllEventsOnSpecificTime(allEvents, event.startTime, event.endTime);
     const maxCol = Math.max(...overlapping.map(e => e.column ?? 0));
     const totalColumns = maxCol + 1;

@@ -36,15 +36,39 @@ export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
     this.animateAndDestroy(event);
   }
 
+  /**
+   * Closes the modal without a result. Every modal kind runs its `onCancel` handler here, once,
+   * with the reason, before `afterClosed$` emits; a second dismiss does not run it again.
+   * @param reason Why the modal closed (cancel button, backdrop, Escape, programmatic, …).
+   */
   dismiss(reason: ModalCloseReason): void {
     const event: ModalCloseEvent<TResult> = {
       reason,
     };
-    this.animateAndDestroy(event);
+    const onCancel = this.closeRequested ? undefined : this.config.onCancel;
+    this.animateAndDestroy(event, onCancel && (() => onCancel(reason)));
   }
 
-  private async animateAndDestroy(event: ModalCloseEvent<TResult>): Promise<void> {
+  /**
+   * Plays the shell's closing animation, then emits and destroys.
+   * @param event What `afterClosed$` emits.
+   * @param beforeClose Awaited first. A handler that throws still lets the modal close; its error
+   *   is rethrown on its own task, so it reaches the global error reporting instead of vanishing.
+   */
+  private async animateAndDestroy(
+    event: ModalCloseEvent<TResult>,
+    beforeClose?: () => Promise<void> | void,
+  ): Promise<void> {
     this.closeRequested = true;
+    if (beforeClose) {
+      try {
+        await beforeClose();
+      } catch (error) {
+        setTimeout(() => {
+          throw error;
+        });
+      }
+    }
     const shell = this.componentRef?.instance as { startClosing?: () => Promise<void> } | undefined;
     if (shell && typeof shell.startClosing === 'function') {
       await shell.startClosing();

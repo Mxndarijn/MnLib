@@ -1,9 +1,8 @@
-﻿import {
+import {
   ChangeDetectorRef,
   Component,
   DestroyRef,
   EventEmitter,
-  HostListener,
   inject,
   Input,
   OnDestroy,
@@ -145,6 +144,21 @@ export class CalendarViewComponent implements OnInit, OnDestroy {
   private readonly lang = inject(MnLanguageService);
   private readonly cdr = inject(ChangeDetectorRef);
 
+  /** Media query matching widths below the configured mobile breakpoint, while listened to. */
+  private mobileQuery?: MediaQueryList;
+  /** The breakpoint {@link mobileQuery} was built for. */
+  private mobileQueryBreakpoint?: number;
+  /** Change listener attached to {@link mobileQuery}. */
+  private readonly onMobileQueryChange = (): void => {
+    this.checkMobileView();
+    this.cdr.markForCheck();
+  };
+
+  /** Inputs the cached {@link periodLabel} was computed from. */
+  private periodLabelKey = '';
+  /** Cached result of {@link periodLabel}. */
+  private periodLabelValue = '';
+
   constructor() {
     const mnConfig = inject<CalendarConfig | null>(MN_CALENDAR_CONFIG, { optional: true });
     const legacyConfig = inject<CalendarConfig | null>(CALENDAR_CONFIG, { optional: true });
@@ -156,7 +170,11 @@ export class CalendarViewComponent implements OnInit, OnDestroy {
     this.config = resolveCalendarConfig(raw as Partial<CalendarConfig> | undefined);
   }
 
-  @HostListener('window:resize')
+  /**
+   * Re-evaluates the mobile layout. Kept for callers that invoke it directly; the
+   * component itself reacts to the mobile breakpoint through a `matchMedia` listener,
+   * which fires only when the breakpoint is crossed rather than on every resize event.
+   */
   onResize() {
     this.checkMobileView();
   }
@@ -169,10 +187,13 @@ export class CalendarViewComponent implements OnInit, OnDestroy {
     // zoneless app is not by itself a reason for Angular to re-render the toolbar.
     const sub = this.lang.locale$.pipe(skip(1)).subscribe(() => {
       this.rebuildFromConfig();
+      this.listenToMobileBreakpoint();
       this.cdr.markForCheck();
     });
     this.destroyRef.onDestroy(() => sub.unsubscribe());
+    this.destroyRef.onDestroy(() => this.stopListeningToMobileBreakpoint());
 
+    this.listenToMobileBreakpoint();
     this.checkMobileView();
     this.RequestNewCalendarItemsEvent.emit(this.focusDay);
 
@@ -199,6 +220,17 @@ export class CalendarViewComponent implements OnInit, OnDestroy {
    * no label. Announced politely, so stepping through says where you landed.
    */
   get periodLabel(): string {
+    // Read on every check: only re-run the locale formatting when what it depends on moved.
+    const key = `${this.currentView}|${this.focusDay.getTime()}|${this.config.locale}`;
+    if (key !== this.periodLabelKey) {
+      this.periodLabelKey = key;
+      this.periodLabelValue = this.computePeriodLabel();
+    }
+    return this.periodLabelValue;
+  }
+
+  /** Formats {@link periodLabel} for the current view, focus day and locale. */
+  private computePeriodLabel(): string {
     const locale = this.config.locale;
 
     if (this.currentView === CalendarView.MONTH) {
@@ -287,11 +319,6 @@ export class CalendarViewComponent implements OnInit, OnDestroy {
     this.CalendarItemClickedEvent.emit(event);
   }
 
-  /** trackBy for view option buttons. */
-  trackByView(_index: number, item: { value: CalendarView }): string {
-    return item.value;
-  }
-
   /** Rebuilds view options and labels from the current config. */
   private rebuildFromConfig() {
     // Re-resolve from the injected config reference which is mutated in-place by the provider on locale change.
@@ -305,14 +332,39 @@ export class CalendarViewComponent implements OnInit, OnDestroy {
     ];
   }
 
+  /**
+   * Listens for the viewport crossing the configured mobile breakpoint. A media
+   * query's `change` event fires once per crossing, where a `window:resize`
+   * listener ticked the app on every resize frame. Rebuilt when a config change
+   * moves the breakpoint.
+   */
+  private listenToMobileBreakpoint(): void {
+    const breakpoint = this.config.mobileBreakpoint;
+    if (this.mobileQuery && this.mobileQueryBreakpoint === breakpoint) return;
+    this.stopListeningToMobileBreakpoint();
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    // `not all and (min-width)` is exactly `width < breakpoint`, with no fractional-pixel gap.
+    this.mobileQuery = window.matchMedia(`not all and (min-width: ${breakpoint}px)`);
+    this.mobileQueryBreakpoint = breakpoint;
+    this.mobileQuery.addEventListener('change', this.onMobileQueryChange);
+  }
+
+  /** Detaches the breakpoint listener, if any. */
+  private stopListeningToMobileBreakpoint(): void {
+    this.mobileQuery?.removeEventListener('change', this.onMobileQueryChange);
+    this.mobileQuery = undefined;
+    this.mobileQueryBreakpoint = undefined;
+  }
+
+  /** Updates {@link isMobileView}, switching to day view on entering the mobile width. */
   private checkMobileView() {
     const wasMobile = this.isMobileView;
-    const width = window.innerWidth;
     // Honour the configured mobile breakpoint (default 768) rather than a hard-coded
     // width: a seven-column week is cramped well before a phone's width, so the day
     // view takes over earlier — and consumers can tune where via `mobileBreakpoint`.
-    const breakpoint = this.config.mobileBreakpoint;
-    this.isMobileView = width < breakpoint;
+    this.isMobileView = this.mobileQuery
+      ? this.mobileQuery.matches
+      : typeof window !== 'undefined' && window.innerWidth < this.config.mobileBreakpoint;
     if (this.isMobileView && !wasMobile) {
       this.currentView = CalendarView.DAY;
     }

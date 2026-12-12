@@ -1,7 +1,7 @@
-import {ApplicationRef} from '@angular/core';
-import {TestBed} from '@angular/core/testing';
-import {ModalBuilder} from 'mn-angular-lib';
-import {MnModalService} from 'mn-angular-lib/modal';
+import { ApplicationRef } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ModalBuilder } from 'mn-angular-lib';
+import { MnModalService } from 'mn-angular-lib/modal';
 
 /**
  * Regression coverage for the modal open/close animations.
@@ -37,7 +37,7 @@ describe('modal open/close animation (real mount)', () => {
   });
 
   afterEach(() => {
-    document.querySelectorAll('mn-modal-shell').forEach(el => el.remove());
+    document.querySelectorAll('mn-modal-shell').forEach((el) => el.remove());
   });
 
   function host(): HTMLElement {
@@ -61,9 +61,8 @@ describe('modal open/close animation (real mount)', () => {
     appRef.tick(); // drives the first CD the zone would normally trigger
 
     const c = container();
-    expect(c).withContext('container should render after tick').toBeTruthy();
-    expect(c.getAnimations().length)
-      .withContext('an entry animation should be live').toBeGreaterThan(0);
+    expect(c, 'container should render after tick').toBeTruthy();
+    expect(c.getAnimations().length, 'an entry animation should be live').toBeGreaterThan(0);
   });
 
   it('CLOSE: applies .closing without a full app tick', async () => {
@@ -76,11 +75,13 @@ describe('modal open/close animation (real mount)', () => {
     // app tick, otherwise close is dead in zoneless apps. (A running close animation
     // is asserted by the settled-close test below, which is the realistic sequence.)
     ref.dismiss('backdrop' as never);
-    await new Promise(r => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 50));
 
-    expect(container()).withContext('container should still exist during close').toBeTruthy();
-    expect(host().classList.contains('closing'))
-      .withContext('.closing must be applied without a full app tick').toBe(true);
+    expect(container(), 'container should still exist during close').toBeTruthy();
+    expect(
+      host().classList.contains('closing'),
+      '.closing must be applied without a full app tick',
+    ).toBe(true);
   });
 
   it('CLOSE after the open settles still animates (the reported mobile bug)', async () => {
@@ -90,21 +91,24 @@ describe('modal open/close animation (real mount)', () => {
     // Faithful sequence: open, let the entry animation FINISH, then tap to close.
     // This is what exposed the bug — the close keyframe would not replay on a
     // settled sheet, so the close is now a transform transition instead.
-    await new Promise(r => setTimeout(r, 550));
+    await new Promise((r) => setTimeout(r, 550));
 
     ref.dismiss('backdrop' as never);
-    await new Promise(r => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 50));
 
     const c = container();
-    const running = c.getAnimations().filter(a => a.playState === 'running');
-    expect(c).withContext('container should still exist during close').toBeTruthy();
-    expect(running.length).withContext('a close animation must be running on a settled sheet')
-      .toBeGreaterThan(0);
+    const running = c.getAnimations().filter((a) => a.playState === 'running');
+    expect(c, 'container should still exist during close').toBeTruthy();
+    expect(running.length, 'a close animation must be running on a settled sheet').toBeGreaterThan(
+      0,
+    );
 
     if (isMobileWidth()) {
       // The fix: the mobile-sheet close runs as a transform TRANSITION.
-      const hasTransform = running.some(a => (a as CSSTransition).transitionProperty === 'transform');
-      expect(hasTransform).withContext('mobile close should glide via a transform transition').toBe(true);
+      const hasTransform = running.some(
+        (a) => (a as CSSTransition).transitionProperty === 'transform',
+      );
+      expect(hasTransform, 'mobile close should glide via a transform transition').toBe(true);
     }
   });
 });

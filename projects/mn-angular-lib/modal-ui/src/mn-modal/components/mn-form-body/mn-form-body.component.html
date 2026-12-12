@@ -451,8 +451,8 @@
       <button
         mnButton
         type="submit"
-        [data]="{ variant: 'fill', color: 'primary', disabled: form.invalid || isSubmitting }"
-        [disabled]="form.invalid || isSubmitting"
+        [data]="{ variant: 'fill', color: 'primary', disabled: form.invalid || form.pending || isSubmitting }"
+        [disabled]="form.invalid || form.pending || isSubmitting"
       >
         @if (submitIcon; as icon) {
           <svg [lucideIcon]="icon" [size]="actionIconSize" class="mr-2"></svg>

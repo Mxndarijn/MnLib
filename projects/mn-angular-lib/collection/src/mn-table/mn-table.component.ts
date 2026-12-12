@@ -1019,18 +1019,9 @@ export class MnTable<T = object>
    */
   protected override resolveTranslationKeys(): void {
     super.resolveTranslationKeys();
-    for (const col of this.dataSource.columns) {
-      if (col.headerKey) {
-        col.header = this.lang.t(col.headerKey);
-      }
-      if (col.filterPlaceholderKey) {
-        col.filterPlaceholder = this.lang.t(col.filterPlaceholderKey);
-      }
-      // Row actions are deliberately not pre-resolved here: `rowActionLabel` translates
-      // at render time (a locale change calls markForCheck, so the next pass picks the
-      // new text up), which keeps a per-row `label`/`labelKey` accessor intact instead
-      // of being flattened to one string for every row.
-    }
+    // Column texts are not written into the consumer's columns: headers resolve through
+    // `headerText`, filter placeholders through `filterPlaceholderText`, and row actions through
+    // `rowActionLabel`, all at render time (a locale change calls markForCheck).
     if (this.dataSource.filtersLabelKey) {
       this.dataSource.filtersLabel = this.lang.t(this.dataSource.filtersLabelKey);
     }
@@ -1435,7 +1426,18 @@ export class MnTable<T = object>
    * @returns The label.
    */
   filterAllLabel(column: ColumnDefinition<T>): string {
-    return column.filterPlaceholder ?? this.resolveLabel(undefined, 'mnCollection.filterAll', 'All');
+    return this.filterPlaceholderText(column) || this.resolveLabel(undefined, 'mnCollection.filterAll', 'All');
+  }
+
+  /**
+   * A column's filter placeholder: its `filterPlaceholderKey` translated, else its literal
+   * `filterPlaceholder`, else `''`. Resolved at render time, never written into the column.
+   * @param column The filtered column.
+   * @returns The placeholder.
+   */
+  filterPlaceholderText(column: ColumnDefinition<T>): string {
+    if (column.filterPlaceholderKey) return this.lang.t(column.filterPlaceholderKey);
+    return column.filterPlaceholder ?? '';
   }
 
   /** Filter options formatted for mn-select for a given column. */

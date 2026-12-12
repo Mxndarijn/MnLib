@@ -40,10 +40,10 @@ This will compile your project and store the build artifacts in the `dist/` dire
 
 ## Running unit tests
 
-To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
+The specs run on [Vitest](https://vitest.dev) in a headless Chromium. How they are written, and the commands, are in [docs/TESTING.md](docs/TESTING.md):
 
 ```bash
-ng test
+npx ng test mn-angular-lib --watch=false
 ```
 
 ## Running end-to-end tests

@@ -304,11 +304,27 @@ their values through `ComponentRef.setInput()` for every declared input, so `inp
 
 Keys that are not declared inputs are still assigned as plain properties, as before.
 
+
+### 2.4 `onCancel` runs for every modal kind (behaviour change)
+
+v2 only called `onCancel` from a wizard (Back on the first step, or browser Back). It now runs from
+`MnModalRef.dismiss()`, so form, confirmation and custom modals call it too: once, with the reason
+(cancel button, backdrop, Escape, programmatic), before `afterClosed$` emits. It is still not called
+when the modal completes. A handler written for a wizard only needs no change.
+
+### 2.5 Form modals wait for async validators (fix)
+
+Submit (and Enter) stay disabled while an async validator is pending, so `onSubmit` never sees a
+value whose check has not finished. When the check settles the footer re-renders, and a confirmation
+that embeds a form re-enables its Confirm button.
+
 ---
 
-## 3. Button, badge, skeleton (breaking only for code that sets `data` from TypeScript)
+## 3. Button, badge, skeleton, card, icon, icon chip, breadcrumbs (breaking only for code that sets `data` from TypeScript)
 
-`mnButton`, `mnBadge` and `mnSkeleton` take `data` as a signal input. Template bindings
+`mnButton`, `mnBadge`, `mnSkeleton`, `mn-card` / `[mnCard]`, `mn-icon`, `mn-icon-chip` and
+`mn-breadcrumbs` take `data` as a signal input, and compute their classes once per change of it.
+Their former `styles` / `hostClasses` getters are gone. Template bindings
 (`[data]="{…}"`) are unchanged. Code or specs that assigned it directly must bind it instead:
 
 ```ts
@@ -319,6 +335,17 @@ fixture.componentRef.setInput('data', { variant: 'outline' });
 ```
 
 `null`/`undefined` are accepted and mean `{}`.
+
+## 3.1 Toasts and the bottom sheet (behaviour changes)
+
+- A toast's `cssClass` (per call, or `cssClasses` in the alert config) is now actually applied;
+  v2 bound it to a literal `extra` class. The default kind's class is `mn-alert-default`
+  (was `alert`, which was never applied).
+- Toasts pause their auto-dismiss while hovered or focused and resume with the time that was
+  left (WCAG 2.2.1). `MnAlertStore` gains `pause(id)` / `resume(id)`.
+- `mn-bottom-sheet` closes on Escape (through its dismiss guard), keeps Tab inside itself, moves
+  focus into itself on open and returns it on close. `[autoFocus]="false"` opts out of the
+  focus move, for a sheet that must leave focus where it is (as `mn-keyboard` does).
 
 ---
 

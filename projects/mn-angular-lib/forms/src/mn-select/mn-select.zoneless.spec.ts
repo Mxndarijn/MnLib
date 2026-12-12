@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Component, provideZonelessChangeDetection } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { BehaviorSubject } from 'rxjs';
 
@@ -18,18 +18,19 @@ let locale$: BehaviorSubject<string>;
 @Component({
   standalone: true,
   imports: [MnSelect, ReactiveFormsModule],
-  template: `<mn-lib-select [props]="props" [formControl]="control"></mn-lib-select>`,
+  template: `<mn-lib-select [props]="props()" [formControl]="control"></mn-lib-select>`,
 })
 class HostComponent {
   readonly control = new FormControl<string | null>(null, Validators.required);
-  props: MnSelectProps = {
+  /** The select's props. */
+  readonly props = signal<MnSelectProps>({
     id: 'zoneless-select',
     options: [
       { label: 'Alpha', value: 'a' },
       { label: 'Beta', value: 'b' },
     ],
     mobileSheet: false,
-  };
+  });
 }
 
 /**
@@ -49,7 +50,6 @@ describe('MnSelect (zoneless change detection)', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         { provide: MnConfigService, useValue: { resolve: () => resolved as never } },
         {
           provide: MnLanguageService,
@@ -131,5 +131,178 @@ describe('MnSelect (zoneless change detection)', () => {
     await fixture.whenStable();
 
     expect(rendered()).toContain('Land');
+  });
+});
+
+/** The event types of the open-only dismissal listeners. */
+const DISMISS_TYPES = ['click', 'keydown', 'scroll', 'resize'];
+
+/** One dismissal-type `addEventListener`/`removeEventListener` call on `document` or `window`. */
+type GlobalListenerCall = {
+  target: 'document' | 'window';
+  type: string;
+  listener: unknown;
+};
+
+/**
+ * Records every dismissal-type listener added to or removed from `document` and `window` from now
+ * on, still installing and removing them for real.
+ * @returns The calls seen so far, live.
+ */
+function trackGlobalListeners(): {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+} {
+  const added: GlobalListenerCall[] = [];
+  const removed: GlobalListenerCall[] = [];
+  const targets: ['document' | 'window', EventTarget][] = [
+    ['document', document],
+    ['window', window],
+  ];
+  // The real methods come from the prototype, never from `target`: if a spy from an earlier test
+  // were still installed there, binding `target.addEventListener` would bind that spy, and this
+  // implementation would call itself until the stack overflows.
+  const { addEventListener: add, removeEventListener: remove } = EventTarget.prototype;
+  for (const [name, target] of targets) {
+    vi.spyOn(target, 'addEventListener').mockImplementation(
+      (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
+        if (DISMISS_TYPES.includes(type)) added.push({ target: name, type, listener });
+        add.call(target, type, listener, options as AddEventListenerOptions);
+      },
+    );
+    vi.spyOn(target, 'removeEventListener').mockImplementation(
+      (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
+        if (DISMISS_TYPES.includes(type)) removed.push({ target: name, type, listener });
+        remove.call(target, type, listener, options as EventListenerOptions);
+      },
+    );
+  }
+  return { added, removed };
+}
+
+/**
+ * Whether every listener in `added` was removed again with the same target, type and function.
+ * @param calls - The tracked calls.
+ * @returns True when nothing is left installed.
+ */
+function allRemoved(calls: {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+}): boolean {
+  return calls.added.every((a) =>
+    calls.removed.some(
+      (r) => r.target === a.target && r.type === a.type && r.listener === a.listener,
+    ),
+  );
+}
+
+/**
+ * The document click, Escape and window scroll/resize listeners exist only while the list is
+ * open. As host listeners they lived for the component's whole life, so every click, key and
+ * scroll anywhere on a zoneless page marked the select's view and scheduled an app tick.
+ * These run zoneless and never call `detectChanges()`, so a close that forgot to mark the view
+ * would leave the list on screen.
+ */
+describe('MnSelect (open-only global listeners, zoneless)', () => {
+  let fixture: ComponentFixture<HostComponent>;
+  let calls: {
+    added: GlobalListenerCall[];
+    removed: GlobalListenerCall[];
+  };
+
+  beforeEach(async () => {
+    resolved = {};
+    locale$ = new BehaviorSubject<string>('en');
+
+    await TestBed.configureTestingModule({
+      imports: [HostComponent],
+      providers: [
+        { provide: MnConfigService, useValue: { resolve: () => resolved as never } },
+        {
+          provide: MnLanguageService,
+          useValue: {
+            locale$: locale$.asObservable(),
+            translate: (key: string) => key,
+            t: (key: string) => key,
+            translateIfPresent: () => undefined,
+          } as Partial<MnLanguageService>,
+        },
+      ],
+    }).compileComponents();
+
+    // Installed before the component exists, so a listener added at creation would show.
+    calls = trackGlobalListeners();
+    fixture = TestBed.createComponent(HostComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    listbox()?.remove();
+    document.getElementById('zoneless-select-shield')?.remove();
+  });
+
+  /** Whether the list is open, as the trigger announces it. */
+  function isOpen(): boolean {
+    return (
+      fixture.nativeElement.querySelector('#zoneless-select').getAttribute('aria-expanded') ===
+      'true'
+    );
+  }
+
+  /** The portalled option list, wherever it lives. */
+  function listbox(): HTMLElement | null {
+    return document.getElementById('zoneless-select-listbox');
+  }
+
+  /** Opens the list the way a user does: a click on the trigger, which bubbles to the document. */
+  async function openByClick(): Promise<void> {
+    (fixture.nativeElement.querySelector('#zoneless-select') as HTMLElement).click();
+    await fixture.whenStable();
+  }
+
+  it('adds no document or window listener while closed', () => {
+    document.body.click();
+    window.dispatchEvent(new Event('scroll'));
+
+    expect(calls.added).toEqual([]);
+  });
+
+  it('stays open after the opening click reaches the document, then closes on an outside click', async () => {
+    await openByClick();
+    expect(listbox(), 'the opening click must not close it again').not.toBeNull();
+
+    document.body.click();
+    await fixture.whenStable();
+
+    expect(isOpen()).toBe(false);
+    expect(listbox()).toBeNull();
+  });
+
+  it('closes on Escape and re-renders without a manual change detection', async () => {
+    await openByClick();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+
+    expect(isOpen()).toBe(false);
+    expect(listbox()).toBeNull();
+  });
+
+  it('removes every listener on close', async () => {
+    await openByClick();
+    document.body.click();
+    await fixture.whenStable();
+
+    expect(calls.added.map((c) => c.type)).toContain('resize');
+    expect(allRemoved(calls)).toBe(true);
+  });
+
+  it('removes every listener when destroyed while open', async () => {
+    await openByClick();
+
+    fixture.destroy();
+
+    expect(allRemoved(calls)).toBe(true);
   });
 });

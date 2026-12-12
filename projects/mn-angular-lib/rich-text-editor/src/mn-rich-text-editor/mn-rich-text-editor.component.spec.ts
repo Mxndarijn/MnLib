@@ -1,4 +1,4 @@
-import { Component, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import Quill from 'quill';
@@ -11,14 +11,13 @@ import { MnLanguageService } from 'mn-angular-lib/core';
 @Component({
   standalone: true,
   imports: [MnRichTextEditor],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <mn-rich-text-editor
       [content]="content()"
-      [placeholder]="placeholder"
-      [ariaLabel]="ariaLabel"
-      [labels]="labels"
-      [labelKeys]="labelKeys"
+      [placeholder]="placeholder()"
+      [ariaLabel]="ariaLabel()"
+      [labels]="labels()"
+      [labelKeys]="labelKeys()"
       (contentChange)="onContentChange($event)"
     >
     </mn-rich-text-editor>
@@ -26,15 +25,15 @@ import { MnLanguageService } from 'mn-angular-lib/core';
 })
 class HostComponent {
   /** Content pushed into the editor. */
-  content = signal<string>('');
+  readonly content = signal<string>('');
   /** Placeholder shown while empty. */
-  placeholder = '';
+  readonly placeholder = signal('');
   /** Accessible name for the writing surface. */
-  ariaLabel = '';
+  readonly ariaLabel = signal('');
   /** Literal toolbar labels. */
-  labels: MnRichTextEditorLabels = {};
+  readonly labels = signal<MnRichTextEditorLabels>({});
   /** Key-based toolbar labels. */
-  labelKeys: MnRichTextEditorLabels = {};
+  readonly labelKeys = signal<MnRichTextEditorLabels>({});
   /** Everything the editor has emitted, in order. */
   emitted: string[] = [];
 
@@ -58,15 +57,12 @@ describe('MnRichTextEditor', () => {
    * surface only exists a few turns after the first render.
    */
   async function render(): Promise<void> {
-    fixture.detectChanges();
     await fixture.whenStable();
     for (let attempt = 0; attempt < 100; attempt++) {
       if (fixture.nativeElement.querySelector('.ql-container')) break;
       await new Promise((resolve) => setTimeout(resolve, 10));
-      fixture.detectChanges();
     }
     await fixture.whenStable();
-    fixture.detectChanges();
   }
 
   /**
@@ -89,8 +85,8 @@ describe('MnRichTextEditor', () => {
   });
 
   it('mounts a toolbar and a writing surface', async () => {
-    host.ariaLabel = 'Minutes';
-    host.placeholder = 'Write the minutes';
+    host.ariaLabel.set('Minutes');
+    host.placeholder.set('Write the minutes');
     await render();
 
     const surface = fixture.nativeElement.querySelector('.ql-editor') as HTMLElement;
@@ -130,7 +126,6 @@ describe('MnRichTextEditor', () => {
     // The host writes every emission back into `content`, the pattern that would
     // wipe the user's typing if the seeding effect tracked its own last emission.
     editor().setText('First line\n');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(editor().getText().trim()).toBe('First line');
@@ -141,7 +136,6 @@ describe('MnRichTextEditor', () => {
     await render();
 
     host.content.set('<p>Seeded from the agenda</p>');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(editor().getText().trim()).toBe('Seeded from the agenda');
@@ -158,8 +152,8 @@ describe('MnRichTextEditor', () => {
   it('prefers a translated key, then a literal label, over the default', async () => {
     const lang = TestBed.inject(MnLanguageService);
     lang.registerTranslations('en', { 'editor.bold': 'Vet' });
-    host.labelKeys = { bold: 'editor.bold', italic: 'editor.missing' };
-    host.labels = { italic: 'Schuin', link: 'Koppeling' };
+    host.labelKeys.set({ bold: 'editor.bold', italic: 'editor.missing' });
+    host.labels.set({ italic: 'Schuin', link: 'Koppeling' });
     await render();
 
     const tip = (selector: string): string | null =>

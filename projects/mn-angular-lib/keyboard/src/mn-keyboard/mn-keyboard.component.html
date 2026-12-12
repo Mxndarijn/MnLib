@@ -117,6 +117,7 @@
     (dismiss)="onDismiss()"
     [ariaLabel]="labels.keyboard || undefined"
     [maxHeightVh]="sheetMaxHeightVh"
+    [autoFocus]="false"
   >
     <ng-container [ngTemplateOutlet]="keys"></ng-container>
   </mn-bottom-sheet>
