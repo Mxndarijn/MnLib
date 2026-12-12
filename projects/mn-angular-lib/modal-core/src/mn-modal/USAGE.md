@@ -338,6 +338,48 @@ In templates, `modalRef` is available:
 
 ---
 
+## Translation keys and field helpers
+
+Every text has a `…Key` twin that the service translates when the modal opens (and on
+`ref.update()`), so a config needs no `MnLanguageService`: `.titleKey()`, `.subtitleKey()`,
+`.descriptionKey()`, `.messageKey()`, `labelKey` / `placeholderKey` on fields and options,
+`labelKey` on confirm/cancel/footer actions, `.addStepKey(key, fn)` and `s.titleKey()` in
+wizards, `.i18n({ submitKey, cancelKey, … })`. A key wins over a literal set next to it. Texts
+with parameters still use `lang.t(key, params)`.
+
+```typescript
+import { mnField } from 'mn-angular-lib';
+
+const config = ModalBuilder.form<Member>()
+  .titleKey('members.new')
+  .field(mnField.text('name', 'members.name', { required: true, max: 100 }))
+  .field(mnField.number('age', 'members.age', { min: 0, max: 120 }))
+  .field(mnField.enumSelect('role', 'members.role', MemberRole, 'roles.'))
+  .i18n({ submitKey: 'members.save' })
+  .build();
+```
+
+`mnField` has `text`, `textarea`, `password`, `number`, `checkbox`, `date`, `datetime`, `file`,
+`select`, `multiSelect`, `enumSelect` and `enumMultiSelect`; `required: true` adds the validator,
+and the last argument takes any other field setting.
+
+## Component bodies with signal inputs
+
+`.component(X).inputs({...})` sets every input `X` declares through `ComponentRef.setInput()`, so
+`input()` / `input.required()` work as well as `@Input()` (use an aliased input's public name).
+Keys `X` does not declare are assigned as plain properties.
+
+```typescript
+@Component({ template: `<p>{{ 'welcome' | mnTranslate: { name: name() } }}</p>` })
+class WelcomeBody {
+  readonly name = input.required<string>();
+}
+
+this.modalService.open(ModalBuilder.custom().titleKey('welcome.title').component(WelcomeBody).inputs({ name: 'Ada' }).build());
+```
+
+---
+
 ## 5. Shared Options (All Modal Types)
 
 These methods are available on every builder:

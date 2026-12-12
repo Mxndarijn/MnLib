@@ -11,6 +11,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { MnModalRef } from 'mn-angular-lib/modal-core';
 import { CustomModalConfig } from 'mn-angular-lib/modal-core';
+import { setComponentInputs, setModalRef } from '../mn-component-inputs';
 
 @Component({
   selector: 'mn-custom-body-host',
@@ -45,18 +46,11 @@ export class MnCustomBodyHostComponent implements OnInit {
   attachComponent(component: Type<unknown>): void {
     this.componentRef = this.container.createComponent(component);
 
-    // Pass inputs to the component
+    // Inputs go through setInput, so a body may declare signal `input()`s (or `@Input()`s).
     if (this.config.inputs) {
-      Object.entries(this.config.inputs).forEach(([key, value]) => {
-        (this.componentRef!.instance as Record<string, unknown>)[key] = value;
-      });
+      setComponentInputs(this.componentRef, this.config.inputs);
     }
-
-    // Pass modalRef if the component has a modalRef property
-    const instance = this.componentRef.instance as Record<string, unknown>;
-    if (instance && 'modalRef' in instance) {
-      instance['modalRef'] = this.modalRef;
-    }
+    setModalRef(this.componentRef, this.modalRef);
   }
 
   attachTemplate(template: TemplateRef<unknown>): void {

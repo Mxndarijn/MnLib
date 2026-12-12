@@ -21,6 +21,7 @@ import { MnConfigService } from 'mn-angular-lib/core';
 import { MN_INSTANCE_ID, MN_SECTION_PATH } from 'mn-angular-lib/core';
 import { MnLanguageService } from 'mn-angular-lib/core';
 import { skip } from 'rxjs';
+import { MnKeyedMemo } from '../shared/keyed-memo';
 
 export const MN_TEXTAREA_CONFIG = new InjectionToken<MnTextareaUIConfig>('MN_TEXTAREA_CONFIG');
 
@@ -97,6 +98,9 @@ export class MnTextarea implements OnInit {
    * These are used when useBuiltInErrorMessages is true (default).
    * Can be overridden per-field using props.errorMessages.
    */
+  /** Remembers `errorMessages` while the errors and the message sources are unchanged. */
+  private readonly errorMessagesMemo = new MnKeyedMemo<string[]>();
+
   private readonly builtInErrorMessages: Record<string, MnTextareaErrorMessageData> = {
     required: 'This field is required',
     minlength: (args) => `Minimum ${args.requiredLength} characters required`,
@@ -314,11 +318,19 @@ export class MnTextarea implements OnInit {
    * @returns Array of error message strings
    */
   get errorMessages(): string[] {
-    const errors = this.control?.errors;
-    if (!errors) return [];
-
-    const errorKeys = Object.keys(errors);
-    return errorKeys.map((key) => this.resolveErrorMessageForKey(key, errors));
+    // Memoised: the same array comes back while the control's errors and every message source
+    // are unchanged, so the template's `@for` has nothing to redo on an unrelated check.
+    const errors = this.control?.errors ?? null;
+    return this.errorMessagesMemo.get(
+      [
+        errors,
+        this.props.errorMessages,
+        this.props.useBuiltInErrorMessages,
+        this.props.defaultErrorMessage,
+        this.uiConfig,
+      ],
+      () => (errors ? Object.keys(errors).map((key) => this.resolveErrorMessageForKey(key, errors)) : []),
+    );
   }
 
   /**

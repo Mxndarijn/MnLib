@@ -271,7 +271,7 @@ export class MnWizardBodyComponent implements OnInit, AfterViewInit, OnDestroy {
       }
       // Back past our first entry — close the wizard; the host page stays.
       this.historyDepth = 0;
-      void this.dismissFromBrowserBack();
+      this.dismissFromBrowserBack();
       return;
     }
     const stateStep = history.state[MnWizardBodyComponent.HISTORY_STATE_KEY] as ModalStepId;
@@ -323,10 +323,8 @@ export class MnWizardBodyComponent implements OnInit, AfterViewInit, OnDestroy {
     this.trackCurrentStepValidity();
   }
 
-  private async dismissFromBrowserBack(): Promise<void> {
-    if (this.config.onCancel) {
-      await this.config.onCancel(ModalCloseReason.CANCELLED);
-    }
+  /** Browser Back on the first step closes the wizard; the ref runs `onCancel`. */
+  private dismissFromBrowserBack(): void {
     this.modalRef.dismiss(ModalCloseReason.CANCELLED);
   }
 
@@ -674,10 +672,7 @@ export class MnWizardBodyComponent implements OnInit, AfterViewInit, OnDestroy {
 
   async back(): Promise<void> {
     if (!this.canGoBack) {
-      // Call onCancel handler if configured
-      if (this.config.onCancel) {
-        await this.config.onCancel(ModalCloseReason.CANCELLED);
-      }
+      // Back on the first step closes the wizard; the ref runs onCancel.
       this.modalRef.dismiss(ModalCloseReason.CANCELLED);
       return;
     }

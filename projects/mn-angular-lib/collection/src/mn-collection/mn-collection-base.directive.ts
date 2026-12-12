@@ -3,23 +3,66 @@ import {
   ChangeDetectorRef,
   Directive,
   DoCheck,
+  effect,
+  EffectRef,
   ElementRef,
   inject,
+  Injector,
   Input,
+  isDevMode,
+  isWritableSignal,
   OnDestroy,
   OnInit,
+  signal,
   TemplateRef,
+  untracked,
 } from '@angular/core';
 
 import {debounceTime, skip, Subject, Subscription} from 'rxjs';
+import {LucideIconData} from '@lucide/angular';
 import {MnLanguageService} from 'mn-angular-lib/core';
 import {MnSelectOption} from 'mn-angular-lib/forms';
-import {MnCollectionDataSource, MnCollectionState} from './mn-collection.types';
+import {MnCollectionDataSource, MnCollectionLabels, MnCollectionState} from './mn-collection.types';
 import * as lucide from 'lucide';
 import { lucideIcons } from 'mn-angular-lib/core';
 
 /** Lucide icons this file renders. */
-const ICONS = lucideIcons({ Inbox: lucide.Inbox });
+const ICONS = lucideIcons({ Inbox: lucide.Inbox, SearchX: lucide.SearchX });
+
+/** How long the search box waits after the last keystroke before it searches. */
+const SEARCH_DEBOUNCE_MS = 300;
+
+/**
+ * The id of a row when the data source declares no `getID`: its `id` property, as a string.
+ * @param row The row.
+ * @returns The row's id.
+ */
+export function mnDefaultRowId(row: unknown): string {
+  return String((row as { id?: unknown } | null)?.id);
+}
+
+/**
+ * Merges rows by id, keeping the first occurrence's position and the last occurrence's value, so
+ * a later batch replaces an earlier copy of the same row without moving it.
+ * @param rowId Id of a row.
+ * @param batches The row batches, oldest first.
+ * @returns The merged rows.
+ */
+function mergeRowsById<T>(rowId: (row: T) => string, ...batches: T[][]): T[] {
+  const byId = new Map<string, T>();
+  for (const batch of batches) {
+    for (const row of batch) byId.set(rowId(row), row);
+  }
+  return [...byId.values()];
+}
+
+/** The empty state a collection renders, already translated. */
+export type MnResolvedEmptyState = {
+  icon: LucideIconData | null;
+  title: string;
+  body?: string;
+  action?: { label: string; icon?: LucideIconData; run: () => void };
+};
 
 /**
  * Shared chrome for MnLib collection components (table, list, grid):
@@ -37,7 +80,27 @@ const ICONS = lucideIcons({ Inbox: lucide.Inbox });
 @Directive()
 export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   implements OnInit, OnDestroy, DoCheck {
-  @Input() dataSource!: DS;
+  /**
+   * The data source. It may be swapped for another one at any time: the collection then
+   * re-reads its settings and rows and starts again at page 1.
+   */
+  @Input({required: true})
+  set dataSource(source: DS) {
+    const previous = this.currentSource;
+    this.currentSource = source;
+    this.sourceSignal.set(source);
+    if (this.initialized && previous !== source) this.onDataSourceSwapped();
+  }
+  get dataSource(): DS {
+    return this.currentSource;
+  }
+
+  /** The data source as set through {@link dataSource}. */
+  private currentSource!: DS;
+  /** The same data source as a signal, so the data effect follows a swap. */
+  private readonly sourceSignal = signal<DS | undefined>(undefined);
+  /** Set once {@link ngOnInit} has run; a data-source swap before that needs no rewiring. */
+  private initialized = false;
 
   /** Row count at which the search box auto-enables when `canSearch` is unset. */
   private static readonly DEFAULT_SEARCH_THRESHOLD = 8;
@@ -75,12 +138,36 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   private pageHeightMeasured = false;
 
   protected readonly cdr = inject(ChangeDetectorRef);
+  private readonly collectionInjector = inject(Injector);
+  /** Repaints when the data source's signals change; created in {@link ngOnInit}. */
+  private dataEffect?: EffectRef;
+  /** The rows array last filtered in, so a state-only change does not re-filter. */
+  private lastSourceRows?: T[];
+  /**
+   * Rows the built-in load-more (`loadAdditionalRows`) fetched, kept here only when the source's
+   * `rows` is a read-only signal (a `computed`). A writable `rows` gets them written straight
+   * into it instead, so the consumer's store holds them and an edit there keeps them. They stay
+   * across source changes and are dropped only when the data source is swapped.
+   */
+  private extraRows: T[] = [];
+  /** {@link sourceRows} as last merged, with the source rows it was merged from. */
+  private mergedRows?: {source: T[]; extra: T[]; rows: T[]};
+  /** Set once a row without an id has been reported, so the warning shows once. */
+  private missingIdReported = false;
   protected readonly lang = inject(MnLanguageService);
   /** Prefix used in validation error messages, e.g. `MnList`. Overridden by subclasses. */
   protected readonly componentName: string = 'MnCollection';
-  private dataSubscription?: Subscription;
   private searchSubject = new Subject<string>();
   private searchSubscription?: Subscription;
+  /** Server searches, debounced like the client search so a request is not sent per keystroke. */
+  private serverSearchSubject = new Subject<string>();
+  private serverSearchSubscription?: Subscription;
+  /** The term last handed to `onServerSearch`, so typing and erasing a letter sends nothing. */
+  private lastServerSearch = '';
+  /** {@link emptyState} as last resolved, with what it was resolved from. */
+  private emptyStateCache?: {inputs: unknown[]; state: MnResolvedEmptyState};
+  /** {@link resolvedLabels} as last resolved, with what it was resolved from. */
+  private labelsCache?: {inputs: unknown[]; labels: MnCollectionLabels | undefined};
   private langSubscription?: Subscription;
   /** Tracks the previous toolbar template reference for change detection. */
   private previousToolbarTemplate?: TemplateRef<unknown>;
@@ -109,7 +196,7 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
    * Every internal loading check routes through this.
    */
   get collectionState(): MnCollectionState {
-    return this.dataSource.state ?? MnCollectionState.RETRIEVED;
+    return this.dataSource.state?.() ?? MnCollectionState.RETRIEVED;
   }
 
   /** Whether the collection is currently loading (skeleton placeholders shown). */
@@ -146,9 +233,8 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
     if (!this.dataSource.isInSearch && !this.isServerSearched) return false;
     if (this.searchValue.length > 0) return true;
     const threshold = this.dataSource.searchThreshold ?? MnCollectionBase.DEFAULT_SEARCH_THRESHOLD;
-    const rowCount = this.isServerPaginated && this.dataSource.totalItems != null
-      ? this.dataSource.totalItems
-      : (this.dataSource.dataRows.value ?? []).length;
+    const total = this.dataSource.totalItems?.();
+    const rowCount = this.isServerPaginated && total != null ? total : this.sourceRows.length;
     return rowCount >= threshold;
   }
 
@@ -167,7 +253,7 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
     const mode = this.dataSource.paginationMode ?? 'load-more';
     // Server-side load-more: check if there are more items to load.
     if (this.dataSource.onLoadMore) {
-      const totalItems = this.dataSource.totalItems ?? 0;
+      const totalItems = this.dataSource.totalItems?.() ?? 0;
       return mode === 'load-more' && this.filteredItems.length < totalItems;
     }
     const strategy = this.dataSource.paginationStrategy;
@@ -200,8 +286,9 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
 
   /** Total number of items, accounting for server-side pagination. */
   get totalItemCount(): number {
-    if (this.isServerPaginated && this.dataSource.totalItems != null) {
-      return this.dataSource.totalItems;
+    const total = this.dataSource.totalItems?.();
+    if (this.isServerPaginated && total != null) {
+      return total;
     }
     return this.filteredItems.length;
   }
@@ -264,18 +351,37 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
 
     this.applyFilter(false);
 
-    // Skip the initial BehaviorSubject emission (already handled above).
-    this.dataSubscription = this.dataSource.dataRows.pipe(skip(1)).subscribe(() => {
-      this.applyFilter(false);
-      this.onRowsChanged();
-      this.cdr.markForCheck();
-    });
+    this.lastSourceRows = this.dataSource.rows();
+    this.initialized = true;
+
+    // Re-filter whenever the rows change, including after a data-source swap. State and the
+    // server total are read by the template, which marks the view on its own.
+    this.dataEffect = effect(() => {
+      const source = this.sourceSignal();
+      if (!source) return;
+      const rows = source.rows();
+      untracked(() => {
+        if (rows === this.lastSourceRows) return;
+        this.lastSourceRows = rows;
+        this.refilter();
+      });
+    }, {injector: this.collectionInjector});
 
     this.searchSubscription = this.searchSubject
-      .pipe(debounceTime(300))
+      .pipe(debounceTime(SEARCH_DEBOUNCE_MS))
       .subscribe(value => {
         this.searchValue = value;
         this.applyFilter(true);
+        this.cdr.markForCheck();
+      });
+
+    this.serverSearchSubscription = this.serverSearchSubject
+      .pipe(debounceTime(SEARCH_DEBOUNCE_MS))
+      .subscribe(value => {
+        if (value === this.lastServerSearch) return;
+        this.lastServerSearch = value;
+        this.lockBodyHeight();
+        this.dataSource.onServerSearch?.(value);
         this.cdr.markForCheck();
       });
 
@@ -300,17 +406,18 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   }
 
   ngOnDestroy(): void {
-    this.dataSubscription?.unsubscribe();
+    this.dataEffect?.destroy();
     this.searchSubscription?.unsubscribe();
+    this.serverSearchSubscription?.unsubscribe();
     this.langSubscription?.unsubscribe();
   }
 
   onSearch(searchString: string): void {
     this.currentPage = 1;
     if (this.isServerSearched) {
-      this.lockBodyHeight();
+      // The box shows the term at once; the server hears it once typing pauses.
       this.searchValue = searchString;
-      this.dataSource.onServerSearch?.(searchString);
+      this.serverSearchSubject.next(searchString ?? '');
       this.cdr.markForCheck();
     } else {
       this.searchSubject.next(searchString);
@@ -359,7 +466,7 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
     promise
       .then(rows => this.processLoadedRows(rows))
       .catch(() => {
-        // The resolved path is repainted by the `dataRows` subscription; a rejection reaches
+        // The resolved path is repainted by processLoadedRows; a rejection reaches
         // nothing, which would leave the load-more button spinning with no way to retry.
         this.loadingMoreRows = false;
         this.cdr.markForCheck();
@@ -371,8 +478,162 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   }
 
   trackByID = (_index: number, item: T): string => {
-    return this.dataSource.getID(item);
+    return this.rowId(item);
   };
+
+  /**
+   * The id of a row: the data source's `getID`, or `String(row.id)`.
+   * @param row The row.
+   * @returns Its id.
+   */
+  rowId(row: T): string {
+    if (this.dataSource.getID) return this.dataSource.getID(row);
+    if (!this.missingIdReported && isDevMode() && (row as {id?: unknown} | null)?.id == null) {
+      this.missingIdReported = true;
+      this.reportConfigError(
+        `a row has no 'id' and the data source sets no getID, so rows cannot be told apart ` +
+        `(tracking and selection treat them as one). Give the rows an 'id' or set getID.`,
+      );
+    }
+    return mnDefaultRowId(row);
+  }
+
+  /** The rows to filter: the source's rows, plus any the built-in load-more kept here. */
+  protected get sourceRows(): T[] {
+    const source = this.dataSource.rows() ?? [];
+    if (this.extraRows.length === 0) return source;
+    const cached = this.mergedRows;
+    if (cached && cached.source === source && cached.extra === this.extraRows) return cached.rows;
+    const rows = mergeRowsById(r => this.rowId(r), source, this.extraRows);
+    this.mergedRows = {source, extra: this.extraRows, rows};
+    return rows;
+  }
+
+  /** Filters the current rows in again and repaints, after the rows themselves changed. */
+  private refilter(): void {
+    this.applyFilter(false);
+    this.onRowsChanged();
+    this.cdr.markForCheck();
+  }
+
+  /**
+   * Rewires the collection after its data source was swapped for another: settings and texts
+   * are read again, rows the built-in load-more kept are dropped and paging starts over.
+   */
+  private onDataSourceSwapped(): void {
+    this.extraRows = [];
+    this.mergedRows = undefined;
+    this.emptyStateCache = undefined;
+    this.labelsCache = undefined;
+    this.currentPage = 1;
+    this.normalizeDataSource();
+    this.resolveTranslationKeys();
+    this.pageSize = this.dataSource.pageSize ?? 10;
+    this.invalidatePageHeight();
+    this.lastSourceRows = this.dataSource.rows();
+    this.refilter();
+  }
+
+  // ── Empty state ──
+
+  /**
+   * Whether a search (or, on a table, a column filter) is narrowing the rows, so an empty result
+   * is a miss rather than an empty collection.
+   */
+  get isNarrowed(): boolean {
+    return this.searchValue.length > 0;
+  }
+
+  /**
+   * The built-in empty state, translated: the data source's {@link MnCollectionDataSource.empty},
+   * its no-match variant while {@link isNarrowed}, or the plain `emptyMessage` fallback.
+   * Read at render time, so it follows the locale.
+   */
+  get emptyState(): MnResolvedEmptyState {
+    // Memoised on everything it reads, so a check that changed none of it hands the empty view
+    // the same object and does not re-render it.
+    const ds = this.dataSource;
+    const inputs = [
+      this.lang.locale, this.lang.revision, this.isNarrowed,
+      ds.empty, ds.emptyIcon, ds.emptyMessage, ds.emptyMessageKey,
+    ];
+    const cached = this.emptyStateCache;
+    if (cached && inputs.every((value, i) => value === cached.inputs[i])) return cached.state;
+    const state = this.resolveEmptyState();
+    this.emptyStateCache = {inputs, state};
+    return state;
+  }
+
+  /** The error message, translated from `errorMessageKey` when the data source sets one. */
+  get errorText(): string | undefined {
+    const ds = this.dataSource;
+    return ds.errorMessageKey ? this.lang.t(ds.errorMessageKey) : ds.errorMessage;
+  }
+
+  /** The search placeholder, translated from `searchPlaceholderKey` when one is set. */
+  get searchPlaceholderText(): string | undefined {
+    const ds = this.dataSource;
+    return ds.searchPlaceholderKey ? this.lang.t(ds.searchPlaceholderKey) : ds.searchPlaceholder;
+  }
+
+  /**
+   * The data source's labels with every `…Key` translated, without writing into the consumer's
+   * object. Memoised per locale, so the pagination gets the same object until something changes.
+   * `pageIndicator` and `itemRange` are translated without params, so their `{{current}}` /
+   * `{{start}}` placeholders survive for the pagination to fill in.
+   */
+  get resolvedLabels(): MnCollectionLabels | undefined {
+    const labels = this.dataSource.labels;
+    const inputs = [this.lang.locale, this.lang.revision, labels];
+    const cached = this.labelsCache;
+    if (cached && inputs.every((value, i) => value === cached.inputs[i])) return cached.labels;
+    const resolved = labels && {
+      ...labels,
+      loadMore: labels.loadMoreKey ? this.lang.t(labels.loadMoreKey) : labels.loadMore,
+      rowsPerPage: labels.rowsPerPageKey ? this.lang.t(labels.rowsPerPageKey) : labels.rowsPerPage,
+      pageIndicator: labels.pageIndicatorKey ? this.lang.t(labels.pageIndicatorKey) : labels.pageIndicator,
+      itemRange: labels.itemRangeKey ? this.lang.t(labels.itemRangeKey) : labels.itemRange,
+    };
+    this.labelsCache = {inputs, labels: resolved};
+    return resolved;
+  }
+
+  /** Builds the {@link emptyState} afresh. */
+  private resolveEmptyState(): MnResolvedEmptyState {
+    const empty = this.dataSource.empty;
+    if (empty) {
+      if (this.isNarrowed && empty.noMatch !== false) {
+        const noMatch = empty.noMatch;
+        if (noMatch) {
+          return {
+            icon: noMatch.icon === undefined ? ICONS.SearchX : noMatch.icon,
+            title: this.lang.t(noMatch.titleKey),
+            body: noMatch.bodyKey ? this.lang.t(noMatch.bodyKey) : undefined,
+          };
+        }
+        return {
+          icon: ICONS.SearchX,
+          title: this.resolveLabel(undefined, 'mnCollection.noMatchTitle', 'No matches'),
+          body: this.resolveLabel(undefined, 'mnCollection.noMatchBody', 'Try a different search or clear the filters.'),
+        };
+      }
+      return {
+        icon: empty.icon === undefined ? this.defaultEmptyIcon : empty.icon,
+        title: this.lang.t(empty.titleKey),
+        body: empty.bodyKey ? this.lang.t(empty.bodyKey) : undefined,
+        action: empty.action
+          ? {label: this.lang.t(empty.action.labelKey), icon: empty.action.icon, run: empty.action.run}
+          : undefined,
+      };
+    }
+    const icon = this.dataSource.emptyIcon;
+    return {
+      icon: icon === undefined ? this.defaultEmptyIcon : icon,
+      title: this.dataSource.emptyMessageKey
+        ? this.lang.t(this.dataSource.emptyMessageKey)
+        : this.dataSource.emptyMessage ?? this.resolveLabel(undefined, 'mnCollection.empty', 'No results'),
+    };
+  }
 
   // ── Skeleton ──
 
@@ -423,35 +684,14 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   }
 
   /**
-   * Resolves translation keys to display strings via {@link MnLanguageService}.
-   * Subclasses override to resolve their own keys; call `super` to keep these.
+   * Hook for subclasses that resolve translation keys of their own, run at init, on a locale
+   * change and on a data-source swap. The shared texts (error, search placeholder, labels, empty
+   * state) are no longer written into the data source: they resolve at render time through
+   * {@link errorText}, {@link searchPlaceholderText}, {@link resolvedLabels} and
+   * {@link emptyState}. Call `super` when overriding.
    */
   protected resolveTranslationKeys(): void {
-    if (this.dataSource.emptyMessageKey) {
-      this.dataSource.emptyMessage = this.lang.t(this.dataSource.emptyMessageKey);
-    }
-    if (this.dataSource.errorMessageKey) {
-      this.dataSource.errorMessage = this.lang.t(this.dataSource.errorMessageKey);
-    }
-    if (this.dataSource.searchPlaceholderKey) {
-      this.dataSource.searchPlaceholder = this.lang.t(this.dataSource.searchPlaceholderKey);
-    }
-    if (this.dataSource.labels) {
-      if (this.dataSource.labels.loadMoreKey) {
-        this.dataSource.labels.loadMore = this.lang.t(this.dataSource.labels.loadMoreKey);
-      }
-      if (this.dataSource.labels.rowsPerPageKey) {
-        this.dataSource.labels.rowsPerPage = this.lang.t(this.dataSource.labels.rowsPerPageKey);
-      }
-      // Resolved without params so the `{{current}}` / `{{start}}` placeholders
-      // survive; MnCollectionPagination fills them in per render.
-      if (this.dataSource.labels.pageIndicatorKey) {
-        this.dataSource.labels.pageIndicator = this.lang.t(this.dataSource.labels.pageIndicatorKey);
-      }
-      if (this.dataSource.labels.itemRangeKey) {
-        this.dataSource.labels.itemRange = this.lang.t(this.dataSource.labels.itemRangeKey);
-      }
-    }
+    // Nothing shared to resolve ahead of time.
   }
 
   // ── Shared internals ──
@@ -498,12 +738,18 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
   }
 
   protected processLoadedRows(rows: T[]): void {
-    const merged = [...new Map(
-      [...this.dataSource.dataRows.value, ...rows].map(item => [this.dataSource.getID(item), item])
-    ).values()];
-    this.dataSource.dataRows.next(merged);
     this.loadingMoreRows = false;
-    this.applyFilter(false);
+    const source = this.dataSource.rows;
+    if (isWritableSignal(source)) {
+      // Written into the consumer's own signal, as v2 pushed them into `dataRows`: a later
+      // `store.update(...)` then sees, and keeps, the rows loaded here.
+      const merged = mergeRowsById(r => this.rowId(r), source(), rows);
+      this.lastSourceRows = merged;
+      source.set(merged);
+    } else {
+      this.extraRows = mergeRowsById(r => this.rowId(r), this.extraRows, rows);
+    }
+    this.refilter();
   }
 
   /**

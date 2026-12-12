@@ -41,7 +41,7 @@
     <div style="margin-bottom: 16px;">
       <button (click)="toggleSkeletonLoading()" [data]="{ color: 'secondary', size: 'sm', variant: 'outline' }"
               mnButton>
-        {{ defaultSkeletonDataSource.state === CollectionState.LOADING ? 'Show loaded data' : 'Show loading state' }}
+        {{ defaultSkeletonDataSource.state?.() === CollectionState.LOADING ? 'Show loaded data' : 'Show loading state' }}
       </button>
     </div>
 
@@ -105,7 +105,7 @@
   </app-demo-example>
 
   <app-demo-example title="Paginated Table (18 rows, 5 per page)">
-    <p style="font-size: 14px; color: #666; margin-bottom: 12px;">Uses <code>paginationMode: 'paginated'</code> with <code>pageSize: 5</code> and a page-size selector (5, 10, 15). Supports search and sorting across all pages.</p>
+    <p style="font-size: 14px; color: #666; margin-bottom: 12px;">Driven by an <code>MnPagedCollection</code>: it owns the rows, state, total and the page/search query, and reloads on each change (300 ms simulated latency). <code>pageSize: 5</code> with a page-size selector (5, 10, 15).</p>
     <mn-table [dataSource]="paginatedDataSource" (sortChange)="onSortChange($event)"></mn-table>
   </app-demo-example>
 
@@ -130,6 +130,7 @@
   </app-demo-example>
 
   <app-demo-example title="Empty Table">
+    <p style="font-size: 14px; color: #666; margin-bottom: 12px;">The built-in empty state: <code>empty: &#123; titleKey, bodyKey, icon, action &#125;</code> on the data source, no <code>emptyTemplate</code>.</p>
     <mn-table [dataSource]="emptyDataSource"></mn-table>
   </app-demo-example>
 </app-demo-page>

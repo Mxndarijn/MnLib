@@ -38,6 +38,27 @@ const SEGMENT_RADIUS: Record<
 };
 
 /**
+ * Resolved class strings, keyed by the variant inputs that produce them. They are pure
+ * functions of a handful of tokens, so every control on the page shares one small cache and
+ * tailwind-variants runs once per combination rather than once per segment per check.
+ */
+const CLASS_CACHE = new Map<string, string>();
+
+/**
+ * Looks a class string up in {@link CLASS_CACHE}, computing it on the first request.
+ * @param key - The variant combination, unique per slot.
+ * @param resolve - Computes the class string for that combination.
+ */
+function cachedClass(key: string, resolve: () => string): string {
+  let value = CLASS_CACHE.get(key);
+  if (value === undefined) {
+    value = resolve();
+    CLASS_CACHE.set(key, value);
+  }
+  return value;
+}
+
+/**
  * A segmented control: two or three mutually exclusive choices sharing one
  * track, of which exactly one is active — a view switch (list ⇄ calendar), a
  * scope switch (mine ⇄ everyone), a range switch (week ⇄ month).
@@ -86,12 +107,31 @@ export class MnSegmented {
   /** Resolves this control's own accessible names against the app's bundle. */
   private readonly lang = inject(MnLanguageService);
 
-  /** Resolved slot classes for the current rounding and layout. */
+  /**
+   * `mnButton` configurations already handed out, keyed by everything they depend on, so a
+   * segment whose state did not change passes the very same object on every check and the
+   * button's own computed classes stay cached.
+   */
+  private readonly buttonCache = new Map<string, Partial<MnButtonTypes>>();
+
+  /**
+   * Resolved slot functions for the current rounding and layout. Runs tailwind-variants on every
+   * call; the template reads the memoised {@link rootClass} and {@link segmentClass} instead.
+   */
   get styles() {
     return mnSegmentedVariants({
       borderRadius: this.dataSource.borderRadius,
       justified: this.justified,
     });
+  }
+
+  /** Class string of the track, resolved once per rounding and layout. */
+  get rootClass(): string {
+    const borderRadius = this.dataSource.borderRadius;
+    const justified = this.justified;
+    return cachedClass(`root|${borderRadius}|${justified}`, () =>
+      mnSegmentedVariants({ borderRadius, justified }).root(),
+    );
   }
 
   /** Icon edge length matching the control's text size. */
@@ -120,10 +160,11 @@ export class MnSegmented {
    * @param item - The segment to style.
    */
   segmentClass(item: MnSegmentedItem): string {
-    return mnSegmentedVariants({
-      justified: this.justified,
-      active: this.isActive(item),
-    }).segment();
+    const justified = this.justified;
+    const active = this.isActive(item);
+    return cachedClass(`segment|${justified}|${active}`, () =>
+      mnSegmentedVariants({ justified, active }).segment(),
+    );
   }
 
   /**
@@ -131,18 +172,31 @@ export class MnSegmented {
    * is the active choice, a ghost button otherwise, at the control's size and one
    * radius step inside the track. The active segment has no hover — re-picking it
    * does nothing, so nothing should invite the click.
+   *
+   * Memoised: the same object comes back for as long as the size, rounding, selection and
+   * disabled state of the segment stay the same, so binding it as `[data]` does not hand the
+   * button a fresh object (and a class recomputation) on every change-detection pass.
    * @param item - The segment to configure.
    */
   segmentButton(item: MnSegmentedItem): Partial<MnButtonTypes> {
     const active = this.isActive(item);
-    return {
-      size: this.dataSource.size ?? 'md',
-      variant: active ? 'fill' : 'ghost',
-      color: active ? 'primary' : 'gray',
-      hover: !active,
-      borderRadius: SEGMENT_RADIUS[this.dataSource.borderRadius ?? 'lg'],
-      disabled: item.disabled ?? false,
-    };
+    const size = this.dataSource.size ?? 'md';
+    const borderRadius = SEGMENT_RADIUS[this.dataSource.borderRadius ?? 'lg'];
+    const disabled = item.disabled ?? false;
+    const key = `${size}|${borderRadius}|${active}|${disabled}`;
+    let config = this.buttonCache.get(key);
+    if (!config) {
+      config = {
+        size,
+        variant: active ? 'fill' : 'ghost',
+        color: active ? 'primary' : 'gray',
+        hover: !active,
+        borderRadius,
+        disabled,
+      };
+      this.buttonCache.set(key, config);
+    }
+    return config;
   }
 
   /**

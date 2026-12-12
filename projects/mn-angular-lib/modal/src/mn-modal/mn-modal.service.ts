@@ -1,5 +1,6 @@
 import {ApplicationRef, ComponentRef, createComponent, EnvironmentInjector, inject, Injectable, Type,} from '@angular/core';
-import {MnModalRef, ModalCloseReason, ModalConfig} from 'mn-angular-lib/modal-core';
+import {MnLanguageService} from 'mn-angular-lib/core';
+import {copyModalTextTargets, MnModalRef, ModalCloseReason, ModalConfig, resolveModalText} from 'mn-angular-lib/modal-core';
 import type {MnModalShellComponent} from 'mn-angular-lib/modal-ui';
 
 /** The modal components entry point, once loaded. */
@@ -28,6 +29,7 @@ function loadModalUi(): Promise<ModalUi> {
 export class MnModalService {
   private readonly appRef = inject(ApplicationRef);
   private readonly injector = inject(EnvironmentInjector);
+  private readonly lang = inject(MnLanguageService);
   private readonly modalStack: MnModalRef<unknown>[] = [];
 
   constructor() {
@@ -55,18 +57,26 @@ export class MnModalService {
     // the same reference, sees the change), which would throw on a frozen object.
     // Cloning here keeps the caller's built config immutable while giving the
     // runtime an extensible object to update (e.g. footer actions set at runtime).
-    const workingConfig = {...(config as ModalConfig<TResult>)};
+    // The nested objects the translation keys are filled into (fields, options, steps,
+    // actions) are copied too, so resolving them never writes into the caller's objects.
+    const workingConfig = copyModalTextTargets(config as ModalConfig<TResult>);
 
     // The ref exists straight away so callers can subscribe and close as before; the shell
     // attaches to it as soon as the modal components are available (immediately once loaded).
-    const modalRef = new MnModalRef<TResult>(null, workingConfig);
+    // Builders take translation keys (`titleKey`, `labelKey`, …); turn them into text once here,
+    // and again on every `update()`.
+    const resolveText = (cfg: object): void => {
+      resolveModalText(cfg, (key) => this.lang.t(key));
+    };
+    resolveText(workingConfig);
+    const modalRef = new MnModalRef<TResult>(null, workingConfig, resolveText);
 
     if (modalUi) {
-      this.render(modalUi, modalRef, workingConfig);
+      this.render<TResult>(modalUi, modalRef, workingConfig);
     } else {
       loadModalUi().then(
         (ui) => {
-          if (!modalRef.isCloseRequested) this.render(ui, modalRef, workingConfig);
+          if (!modalRef.isCloseRequested) this.render<TResult>(ui, modalRef, workingConfig);
         },
         (error: unknown) => {
           console.error('[MnModal] Failed to load the modal components', error);

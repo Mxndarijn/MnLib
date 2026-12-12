@@ -1,7 +1,15 @@
-import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {HttpClientTestingModule} from '@angular/common/http/testing';
-import {MnModalShellComponent} from './mn-modal-shell.component';
-import {CloseMode, KeyboardMode, ModalBuilder, ModalCloseReason, ModalConfig, MnModalRef} from 'mn-angular-lib';
+import type { Mock } from 'vitest';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpClientTestingModule } from '@angular/common/http/testing';
+import { MnModalShellComponent } from './mn-modal-shell.component';
+import {
+  CloseMode,
+  KeyboardMode,
+  ModalBuilder,
+  ModalCloseReason,
+  ModalConfig,
+  MnModalRef,
+} from 'mn-angular-lib';
 
 /**
  * Escape closes the top modal, and nothing else.
@@ -13,25 +21,27 @@ import {CloseMode, KeyboardMode, ModalBuilder, ModalCloseReason, ModalConfig, Mn
 describe('MnModalShellComponent Escape', () => {
   let fixture: ComponentFixture<MnModalShellComponent>;
   let comp: MnModalShellComponent;
-  let dismiss: jasmine.Spy;
+  let dismiss: Mock;
 
   /** The builder a test opens, so it can set what it needs before the config is frozen. */
   type Builder = ReturnType<typeof ModalBuilder.confirmation<boolean>>;
 
   /** A plain confirmation, with whatever the test sets on its builder. */
   function open(tweak: (builder: Builder) => Builder = (builder) => builder): void {
-    const config = tweak(ModalBuilder.confirmation<boolean>().title('T').message('M')).build() as unknown as ModalConfig;
+    const config = tweak(
+      ModalBuilder.confirmation<boolean>().title('T').message('M'),
+    ).build() as unknown as ModalConfig;
     fixture = TestBed.createComponent(MnModalShellComponent);
     comp = fixture.componentInstance;
     comp.config = config;
-    dismiss = jasmine.createSpy('dismiss');
-    comp.modalRef = {dismiss} as unknown as MnModalRef;
+    dismiss = vi.fn().mockName('dismiss');
+    comp.modalRef = { dismiss } as unknown as MnModalRef;
     fixture.detectChanges();
   }
 
   /** Presses Escape on the document, as a keyboard user would. */
   function pressEscape(): KeyboardEvent {
-    const event = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true});
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     document.dispatchEvent(event);
     return event;
   }
@@ -45,8 +55,9 @@ describe('MnModalShellComponent Escape', () => {
   it('closes a modal on Escape without any opt-in', () => {
     open();
     const event = pressEscape();
-    expect(dismiss).toHaveBeenCalledOnceWith(ModalCloseReason.ESCAPE);
-    expect(event.defaultPrevented).toBeTrue();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(dismiss).toHaveBeenCalledWith(ModalCloseReason.ESCAPE);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('stays open when the modal opted out', () => {
@@ -79,7 +90,7 @@ describe('MnModalShellComponent Escape', () => {
 
   it('leaves an Escape that something inside already took', () => {
     open();
-    const event = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true});
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     event.preventDefault();
     document.dispatchEvent(event);
     expect(dismiss).not.toHaveBeenCalled();

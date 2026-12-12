@@ -34,6 +34,25 @@
     </div>
   </app-demo-example>
 
+  <app-demo-example title="Translation Keys &amp; Signal Inputs (v3)" hint="titleKey, labelKey and mnField helpers; a custom body with signal input()s.">
+    <div class="flex flex-row flex-wrap gap-x-2 gap-y-2">
+      <button
+        mnButton
+        [data]="{ color: 'primary', size: 'md', variant: 'fill' }"
+        (click)="openKeyedFormModal()"
+      >
+        Open Key-based Form
+      </button>
+      <button
+        mnButton
+        [data]="{ color: 'secondary', size: 'md', variant: 'fill' }"
+        (click)="openSignalBodyModal()"
+      >
+        Open Signal-input Body
+      </button>
+    </div>
+  </app-demo-example>
+
   <app-demo-example title="Wizard Modal" hint="Multi-step flows with guards, async validation and per-step callbacks.">
     <div class="flex flex-row flex-wrap gap-x-2 gap-y-2">
       <button

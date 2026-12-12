@@ -1,4 +1,4 @@
-import { Component, HostBinding, Input } from '@angular/core';
+import { Component, computed, HostBinding, input, Input } from '@angular/core';
 import { MnTranslatePipe } from 'mn-angular-lib/core';
 import { MnIconChip } from './mn-icon-chip';
 import { MnCardTypes } from './mn-cardTypes';
@@ -39,10 +39,16 @@ import { mnCardVariants } from './mn-cardVariants';
   standalone: true,
   imports: [MnIconChip, MnTranslatePipe],
   templateUrl: './mn-card.html',
+  host: { '[class]': 'classes().root' },
 })
 export class MnCard {
-  /** Padding, layout, hover, entrance, radius, colour and accent; see {@link MnCardTypes}. */
-  @Input() data: Partial<MnCardTypes> = {};
+  /**
+   * Padding, layout, hover, entrance, radius, colour and accent; see {@link MnCardTypes}.
+   * `null`/`undefined` count as `{}`.
+   */
+  readonly data = input<Partial<MnCardTypes>, Partial<MnCardTypes> | null | undefined>({}, {
+    transform: (value) => value ?? {},
+  });
 
   /**
    * Section title, as a translation key or a literal. When set, the header row with
@@ -57,23 +63,27 @@ export class MnCard {
    */
   @Input() enterDelayMs = 0;
 
-  /** Resolved slot classes for the current configuration. */
-  get styles() {
-    return mnCardVariants({
-      padding: this.data.padding,
-      layout: this.data.layout,
-      hover: this.data.hover,
-      enter: this.data.enter,
-      borderRadius: this.data.borderRadius,
-      color: this.data.color,
+  /**
+   * Resolved class strings of every slot, recomputed only when {@link data} changes rather than
+   * on every change-detection pass, so tailwind-variants runs once per configuration.
+   */
+  protected readonly classes = computed(() => {
+    const data = this.data();
+    const styles = mnCardVariants({
+      padding: data.padding,
+      layout: data.layout,
+      hover: data.hover,
+      enter: data.enter,
+      borderRadius: data.borderRadius,
+      color: data.color,
     });
-  }
-
-  /** The card element's own classes; the consumer's static classes merge with them. */
-  @HostBinding('class')
-  get hostClasses(): string {
-    return this.styles.root();
-  }
+    return {
+      root: styles.root(),
+      accent: styles.accent(),
+      header: styles.header(),
+      title: styles.title(),
+    };
+  });
 
   /** Staggers the entrance per card. */
   @HostBinding('style.animation-delay')

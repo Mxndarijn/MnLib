@@ -1,10 +1,15 @@
 import { anchoredPanelPlacement } from '../shared/anchored-panel-placement';
 import {
+  MnBodyScrollLock,
+  MnOverlayListeners,
+  MnTriggerWatcher,
+  portalToBody,
+} from '../shared/overlay';
+import {
   ChangeDetectorRef,
   Component,
   DestroyRef,
   ElementRef,
-  HostListener,
   inject,
   InjectionToken,
   Input,
@@ -146,8 +151,22 @@ export class MnDropdown implements OnInit {
   /** The listener registered on `sheetMedia`, retained for teardown. */
   private sheetMediaListener: ((event: MediaQueryListEvent) => void) | null = null;
 
-  /** `document.body`'s inline `overflow` before the sheet locked it, restored on close. */
-  private previousBodyOverflow: string | null = null;
+  /** Freezes the page behind an open sheet, restoring its previous `overflow` on close. */
+  private readonly scrollLock = new MnBodyScrollLock(this.renderer);
+
+  /**
+   * The document click, Escape, window scroll and resize listeners, installed only while the
+   * menu is open so a closed dropdown costs a zoneless app no tick per page event.
+   */
+  private readonly overlayListeners = new MnOverlayListeners(
+    this.renderer,
+    {
+      click: (event) => this.onDocumentClick(event),
+      escape: () => this.onEscape(),
+      scrollOrResize: () => this.onWindowScrollOrResize(),
+    },
+    this.destroyRef,
+  );
 
   /**
    * The anchored popover's opened height, locked so a shorter filtered list cannot resize
@@ -173,10 +192,9 @@ export class MnDropdown implements OnInit {
    */
   sheetFloorPx: number | null = null;
 
-  /** Watches the trigger while open, so the panel closes if the trigger is hidden. */
-  private visibilityObserver: IntersectionObserver | null = null;
-  /** Capture-phase scroll listener installed while open, closing on any ancestor scroll. */
-  private scrollCapture: ((event: Event) => void) | null = null;
+  /** Watches the trigger while open, so the panel closes if the trigger is hidden or any
+   *  ancestor scrolls. */
+  private readonly triggerWatcher = new MnTriggerWatcher();
 
   isOpen = false;
 
@@ -212,7 +230,7 @@ export class MnDropdown implements OnInit {
   @ViewChild('dropdown', { static: false })
   set dropdownRef(ref: ElementRef<HTMLElement> | undefined) {
     const el = ref?.nativeElement ?? null;
-    this.movedPanel = this.portal(el, this.movedPanel);
+    this.movedPanel = portalToBody(this.renderer, el, this.movedPanel);
     if (el) this.fitIntoViewport(el);
     if (el) this.focusPendingItem();
     if (el && this.isSearchable) {
@@ -249,11 +267,11 @@ export class MnDropdown implements OnInit {
     });
     this.destroyRef.onDestroy(() => {
       sub.unsubscribe();
-      this.stopWatchingTrigger();
+      this.triggerWatcher.stop();
       this.stopWatchingViewport();
-      this.unlockBodyScroll();
+      this.scrollLock.unlock();
       // Guarantee the portalled elements never outlive the component.
-      this.movedPanel = this.portal(null, this.movedPanel);
+      this.movedPanel = portalToBody(this.renderer, null, this.movedPanel);
       this.sheetHost = null;
     });
   }
@@ -317,17 +335,21 @@ export class MnDropdown implements OnInit {
     // open the panel without an event, and under OnPush nothing else marks this view.
     this.isOpen = true;
     this.cdr.markForCheck();
+    this.overlayListeners.attach();
     // Reopened before the close rendered (Escape then Enter inside one frame): the panel never
     // left, so no query setter fires to take the hand-off. Make it here instead.
     if (this.movedPanel || this.sheetHost) this.focusPendingItem();
     if (this.isSheet) {
       // A sheet is anchored to the viewport, so it needs no trigger tracking — only a
       // scroll lock so the page behind it stays put.
-      this.lockBodyScroll();
+      this.scrollLock.lock();
       return;
     }
     this.updateDropdownPosition();
-    this.startWatchingTrigger();
+    this.triggerWatcher.start(this.triggerRef?.nativeElement, () => this.movedPanel, () => {
+      this.close();
+      this.cdr.markForCheck();
+    });
   }
 
   /** The single close path, so every open-only listener is torn down with the panel. */
@@ -340,8 +362,9 @@ export class MnDropdown implements OnInit {
     this.panelFloorPx = null;
     this.panelWidthPx = null;
     this.sheetFloorPx = null;
-    this.stopWatchingTrigger();
-    this.unlockBodyScroll();
+    this.overlayListeners.detach();
+    this.triggerWatcher.stop();
+    this.scrollLock.unlock();
   }
 
   /** Whether the menu should currently render as a bottom sheet. */
@@ -538,46 +561,13 @@ export class MnDropdown implements OnInit {
     panel.classList.toggle('-translate-x-full', !alignStart);
   }
 
-  private startWatchingTrigger(): void {
-    this.stopWatchingTrigger();
-
-    const trigger = this.triggerRef?.nativeElement;
-    if (trigger && typeof IntersectionObserver !== 'undefined') {
-      this.visibilityObserver = new IntersectionObserver((entries) => {
-        if (!entries.some((entry) => !entry.isIntersecting)) return;
-        this.close();
-        this.cdr.markForCheck();
-      });
-      this.visibilityObserver.observe(trigger);
-    }
-
-    this.scrollCapture = (event: Event) => {
-      const target = event.target as Node | null;
-      if (
-        target &&
-        this.movedPanel &&
-        (this.movedPanel === target || this.movedPanel.contains(target))
-      ) {
-        return;
-      }
-      this.close();
-      this.cdr.markForCheck();
-    };
-    document.addEventListener('scroll', this.scrollCapture, true);
-  }
-
-  private stopWatchingTrigger(): void {
-    this.visibilityObserver?.disconnect();
-    this.visibilityObserver = null;
-    if (this.scrollCapture) {
-      document.removeEventListener('scroll', this.scrollCapture, true);
-      this.scrollCapture = null;
-    }
-  }
-
   // ── Global dismissal ──
 
-  @HostListener('document:click', ['$event'])
+  /**
+   * Closes the menu on a click outside the dropdown, its portalled panel and its sheet. Listens
+   * only while open (see `overlayListeners`).
+   * @param event - The document click.
+   */
   onDocumentClick(event: Event): void {
     const target = event.target as Node | null;
     const insideHost = !!target && this.elRef.nativeElement.contains(target);
@@ -588,7 +578,7 @@ export class MnDropdown implements OnInit {
     }
   }
 
-  @HostListener('document:keydown.escape')
+  /** Closes the menu on Escape and returns focus to the trigger. Listens only while open. */
   onEscape(): void {
     if (!this.isOpen) return;
     this.close();
@@ -596,32 +586,13 @@ export class MnDropdown implements OnInit {
     this.triggerRef?.nativeElement.focus();
   }
 
-  @HostListener('window:scroll', [])
-  @HostListener('window:resize', [])
+  /** Closes the anchored menu on a window scroll or resize. Listens only while open. */
   onWindowScrollOrResize(): void {
     // A sheet is viewport-anchored, so it has no stale position to escape; closing it on
     // the `resize` a soft keyboard fires would also be wrong. The matchMedia listener
     // handles a genuine layout switch instead.
     if (this.isSheet) return;
     this.close();
-  }
-
-  // ── Body scroll lock (sheet only) ──
-
-  private lockBodyScroll(): void {
-    if (this.previousBodyOverflow !== null) return;
-    this.previousBodyOverflow = document.body.style.overflow;
-    this.renderer.setStyle(document.body, 'overflow', 'hidden');
-  }
-
-  private unlockBodyScroll(): void {
-    if (this.previousBodyOverflow === null) return;
-    if (this.previousBodyOverflow) {
-      this.renderer.setStyle(document.body, 'overflow', this.previousBodyOverflow);
-    } else {
-      this.renderer.removeStyle(document.body, 'overflow');
-    }
-    this.previousBodyOverflow = null;
   }
 
   // ── Height floors (searchable only) ──
@@ -668,23 +639,6 @@ export class MnDropdown implements OnInit {
       this.sheetFloorPx = measure();
       this.cdr.markForCheck();
     });
-  }
-
-  // ── Portal helper (see mn-multi-select for the full rationale) ──
-
-  private portal(el: HTMLElement | null, current: HTMLElement | null): HTMLElement | null {
-    if (el) {
-      if (current === el) return current;
-      this.renderer.appendChild(document.body, el);
-      return el;
-    }
-    if (current) {
-      const parent = current.parentNode;
-      if (parent) {
-        this.renderer.removeChild(parent, current);
-      }
-    }
-    return null;
   }
 
   // ── Resolved presentation ──

@@ -98,9 +98,4 @@ export class UpcomingEventsComponent implements OnInit, OnChanges, OnDestroy {
     this.destroy$.next();
     this.destroy$.complete();
   }
-
-  /** trackBy for upcoming event rows. */
-  trackByEvent(_index: number, event: CalendarEvent): string {
-    return event.id;
-  }
 }

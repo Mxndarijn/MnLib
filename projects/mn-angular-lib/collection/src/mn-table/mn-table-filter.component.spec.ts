@@ -1,7 +1,7 @@
-import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { Component, signal, WritableSignal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { ColumnDefinition, MnColumnFilter, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row shape used by the column-filter tests. */
@@ -11,6 +11,21 @@ type Row = {
   age: number;
 };
 
+/** Hosts the table in a box of a given width, the way a page does. */
+@Component({
+  standalone: true,
+  imports: [MnTable],
+  template: `
+    @if (source(); as source) {
+      <div [style.width.px]="width()"><mn-table [dataSource]="source"></mn-table></div>
+    }
+  `,
+})
+class HostComponent {
+  readonly width = signal(1000);
+  readonly source = signal<TableDataSource<Row> | undefined>(undefined);
+}
+
 /**
  * Covers {@link MnTable}'s per-column filtering: local filtering when the table
  * owns the data, and delegation to the consumer when `onColumnFilterChange` is
@@ -18,8 +33,8 @@ type Row = {
  * it holds would only narrow the page the server already returned.
  */
 describe('MnTable column filters', () => {
-  let fixture: ComponentFixture<MnTable<Row>>;
-  let rows: BehaviorSubject<Row[]>;
+  let fixture: ComponentFixture<HostComponent>;
+  let rows: WritableSignal<Row[]>;
 
   const ROWS: Row[] = [
     { id: '1', name: 'Ada', age: 36 },
@@ -31,14 +46,16 @@ describe('MnTable column filters', () => {
   function makeDataSource(
     columns: ColumnDefinition<Row>[],
     onColumnFilterChange?: (filters: MnColumnFilter[]) => void,
+    extra: Partial<TableDataSource<Row>> = {},
   ): TableDataSource<Row> {
     return {
-      dataRows: rows,
+      rows: rows,
       getID: (row) => row.id,
       columns,
       emptyMessage: 'No items',
       canSearch: false,
       onColumnFilterChange,
+      ...extra,
     };
   }
 
@@ -46,38 +63,6 @@ describe('MnTable column filters', () => {
   function nameColumn(): ColumnDefinition<Row> {
     return { key: 'name', header: 'Name', cell: (row) => row.name, filterable: true };
   }
-
-  /**
-   * The inline filter controls are form fields, not headings: their cells are `td` at normal
-   * weight. A `th` here made every column without a filter an empty header, which assistive
-   * tech announces as a nameless column (axe `empty-table-header`).
-   */
-  it('renders the inline filter row as normal-weight data cells, not headers', () => {
-    const plain: ColumnDefinition<Row> = {
-      key: 'age',
-      header: 'Age',
-      cell: (row) => String(row.age),
-    };
-    fixture.componentInstance.dataSource = makeDataSource([nameColumn(), plain]);
-    fixture.detectChanges();
-
-    const filterRow: HTMLTableRowElement =
-      fixture.nativeElement.querySelector('thead tr:nth-child(2)');
-    expect(filterRow).withContext('inline filter row should be rendered').toBeTruthy();
-
-    expect(filterRow.cells.length).toBe(2);
-    for (const cell of Array.from(filterRow.cells)) {
-      expect(cell.tagName).toBe('TD');
-      expect(cell.classList).toContain('font-normal');
-    }
-    expect(filterRow.querySelectorAll('th').length).toBe(0);
-
-    // The heading row itself must stay bold.
-    const header: HTMLTableCellElement = fixture.nativeElement.querySelector(
-      'thead tr:first-child th[data-column-key]',
-    );
-    expect(header.classList).not.toContain('font-normal');
-  });
 
   /** A multi-select-filterable age column. */
   function ageColumn(): ColumnDefinition<Row> {
@@ -96,132 +81,227 @@ describe('MnTable column filters', () => {
     };
   }
 
+  /** An age column filtered with a single-value select. */
+  function ageSelectColumn(filterPlaceholder?: string): ColumnDefinition<Row> {
+    return {
+      key: 'age',
+      header: 'Age',
+      cell: (row) => String(row.age),
+      filterable: true,
+      filterType: 'select',
+      filterPlaceholder,
+      filterOptions: [{ label: '36', value: '36' }],
+    };
+  }
+
+  /** Renders the table on a source at a width. */
+  async function render(source: TableDataSource<Row>, width = 1000): Promise<void> {
+    fixture.componentInstance.width.set(width);
+    fixture.componentInstance.source.set(source);
+    await fixture.whenStable();
+  }
+
+  /** The names in the rendered body rows. */
+  function names(): string[] {
+    return Array.from(fixture.nativeElement.querySelectorAll('tbody tr td:first-child')).map(
+      (cell) => (cell as HTMLElement).textContent?.trim() ?? '',
+    );
+  }
+
+  /** Types into a column's text filter. */
+  async function typeFilter(key: string, text: string, scope = 'inline'): Promise<void> {
+    const input = document.querySelector(`#mn-table-filter-${scope}-${key}`) as HTMLInputElement;
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+  }
+
+  /** Opens the age multi-select filter and toggles the options with the given labels. */
+  async function toggleAges(labels: string[]): Promise<void> {
+    const trigger = fixture.nativeElement.querySelector(
+      '#mn-table-filter-inline-age',
+    ) as HTMLElement;
+    if (trigger.getAttribute('aria-expanded') !== 'true') {
+      trigger.click();
+      await fixture.whenStable();
+    }
+    for (const label of labels) {
+      const option = Array.from(document.querySelectorAll('[role="option"]')).find(
+        (o) => o.textContent?.trim() === label,
+      ) as HTMLElement;
+      option.click();
+      await fixture.whenStable();
+    }
+  }
+
+  /** Waits past the 300ms debounce of server-side text filters. */
+  const pastDebounce = () => new Promise((resolve) => setTimeout(resolve, 350));
+
   beforeEach(async () => {
-    rows = new BehaviorSubject<Row[]>(ROWS);
+    rows = signal<Row[]>(ROWS);
     await TestBed.configureTestingModule({
-      imports: [MnTable],
+      imports: [HostComponent],
       providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
     }).compileComponents();
-    fixture = TestBed.createComponent(MnTable<Row>);
+    fixture = TestBed.createComponent(HostComponent);
   });
 
-  it('filters rows locally when the consumer does not own filtering', () => {
-    const component = fixture.componentInstance;
-    const columns = [nameColumn()];
-    component.dataSource = makeDataSource(columns);
-    fixture.detectChanges();
+  afterEach(() => fixture.destroy());
 
-    component.onColumnFilter(columns[0], 'a');
-    expect(component.filteredItems.map((r) => r.name)).toEqual(['Ada', 'Grace', 'Alan']);
+  /**
+   * The inline filter controls are form fields, not headings: their cells are `td` at normal
+   * weight. A `th` here made every column without a filter an empty header, which assistive
+   * tech announces as a nameless column (axe `empty-table-header`).
+   */
+  it('renders the inline filter row as normal-weight data cells, not headers', async () => {
+    const plain: ColumnDefinition<Row> = {
+      key: 'age',
+      header: 'Age',
+      cell: (row) => String(row.age),
+    };
+    await render(makeDataSource([nameColumn(), plain]));
 
-    component.onColumnFilter(columns[0], 'al');
-    expect(component.filteredItems.map((r) => r.name)).toEqual(['Alan']);
+    const filterRow: HTMLTableRowElement =
+      fixture.nativeElement.querySelector('thead tr:nth-child(2)');
+    expect(filterRow, 'inline filter row should be rendered').toBeTruthy();
+
+    expect(filterRow.cells.length).toBe(2);
+    for (const cell of Array.from(filterRow.cells)) {
+      expect(cell.tagName).toBe('TD');
+      expect(cell.classList).toContain('font-normal');
+    }
+
+    // The heading row itself must stay bold.
+    const header: HTMLTableCellElement = fixture.nativeElement.querySelector(
+      'thead tr:first-child th[data-column-key]',
+    );
+    expect(header.classList).not.toContain('font-normal');
   });
 
-  it('combines filters across columns', () => {
-    const component = fixture.componentInstance;
-    const columns = [nameColumn(), ageColumn()];
-    component.dataSource = makeDataSource(columns);
-    fixture.detectChanges();
+  it('filters rows locally when the consumer does not own filtering', async () => {
+    await render(makeDataSource([nameColumn()]));
 
-    component.onColumnFilter(columns[0], 'a');
-    component.onColumnFilter(columns[1], ['45', '41']);
-    expect(component.filteredItems.map((r) => r.name)).toEqual(['Grace', 'Alan']);
+    await typeFilter('name', 'a');
+    expect(names()).toEqual(['Ada', 'Grace', 'Alan']);
+
+    await typeFilter('name', 'al');
+    expect(names()).toEqual(['Alan']);
   });
 
-  it('delegates to onColumnFilterChange instead of filtering locally', fakeAsync(() => {
-    const component = fixture.componentInstance;
+  it('combines filters across columns', async () => {
+    await render(makeDataSource([nameColumn(), ageColumn()]));
+
+    await typeFilter('name', 'a');
+    await toggleAges(['45', '41']);
+    expect(names()).toEqual(['Grace', 'Alan']);
+  });
+
+  it('delegates a set filter to onColumnFilterChange and leaves the rows untouched', async () => {
     const received: MnColumnFilter[][] = [];
-    const columns = [ageColumn()];
-    component.dataSource = makeDataSource(columns, (filters) => received.push(filters));
-    fixture.detectChanges();
+    await render(makeDataSource([ageColumn()], (filters) => received.push(filters)));
 
-    component.onColumnFilter(columns[0], ['45']);
-    tick();
+    await toggleAges(['45']);
 
     expect(received).toEqual([[{ key: 'age', type: 'multi-select', value: ['45'] }]]);
     // The rows the consumer supplied must be left untouched — they are already the
     // filtered page, and filtering them again here would drop rows a second time.
-    expect(component.filteredItems.length).toBe(3);
-  }));
+    expect(names().length).toBe(3);
+  });
 
-  it('debounces server-side text filters but not other types', fakeAsync(() => {
-    const component = fixture.componentInstance;
+  it('debounces server-side text filters but not other types', async () => {
     const received: MnColumnFilter[][] = [];
-    const columns = [nameColumn(), ageColumn()];
-    component.dataSource = makeDataSource(columns, (filters) => received.push(filters));
-    fixture.detectChanges();
+    await render(makeDataSource([nameColumn(), ageColumn()], (filters) => received.push(filters)));
 
-    component.onColumnFilter(columns[0], 'a');
-    component.onColumnFilter(columns[0], 'ad');
-    component.onColumnFilter(columns[0], 'ada');
+    await typeFilter('name', 'a');
+    await typeFilter('name', 'ad');
+    await typeFilter('name', 'ada');
     expect(received.length).toBe(0);
 
     // A non-text filter is not debounced, so it fires straight away.
-    component.onColumnFilter(columns[1], ['45']);
+    await toggleAges(['45']);
     expect(received.length).toBe(1);
 
-    tick(300);
+    await pastDebounce();
     expect(received.length).toBe(2);
     // One request for the whole run of keystrokes, carrying the final text.
     expect(received[1]).toEqual([
       { key: 'name', type: 'text', value: 'ada' },
       { key: 'age', type: 'multi-select', value: ['45'] },
     ]);
-  }));
-
-  it('omits unset filters from the delegated payload', fakeAsync(() => {
-    const component = fixture.componentInstance;
-    const received: MnColumnFilter[][] = [];
-    const columns = [nameColumn(), ageColumn()];
-    component.dataSource = makeDataSource(columns, (filters) => received.push(filters));
-    fixture.detectChanges();
-
-    component.onColumnFilter(columns[1], ['45']);
-    component.onColumnFilter(columns[1], []);
-    tick();
-
-    expect(received[1]).toEqual([]);
-  }));
-
-  it('resets to the first page when a filter changes', () => {
-    const component = fixture.componentInstance;
-    const columns = [nameColumn()];
-    component.dataSource = makeDataSource(columns);
-    fixture.detectChanges();
-
-    component.currentPage = 3;
-    component.onColumnFilter(columns[0], 'a');
-    expect(component.currentPage).toBe(1);
   });
 
-  it('clears every filter back to its empty value', fakeAsync(() => {
-    const component = fixture.componentInstance;
+  it('omits unset filters from the delegated payload', async () => {
     const received: MnColumnFilter[][] = [];
-    const columns = [nameColumn(), ageColumn()];
-    component.dataSource = makeDataSource(columns, (filters) => received.push(filters));
-    fixture.detectChanges();
+    await render(makeDataSource([nameColumn(), ageColumn()], (filters) => received.push(filters)));
 
-    component.onColumnFilter(columns[1], ['45']);
-    expect(component.hasActiveFilters).toBe(true);
+    await toggleAges(['45']);
+    await toggleAges(['45']);
 
-    component.clearAllFilters();
-    tick();
+    expect(received.at(-1)).toEqual([]);
+  });
 
-    expect(component.hasActiveFilters).toBe(false);
-    expect(received[received.length - 1]).toEqual([]);
-  }));
+  it('resets to the first page when a filter changes', async () => {
+    await render(
+      makeDataSource([nameColumn()], undefined, {
+        paginationMode: 'client-side-pagination',
+        pageSize: 1,
+        pageSizeOptions: [1],
+      }),
+    );
+    (
+      fixture.nativeElement.querySelector('button[aria-label="Last page"]') as HTMLButtonElement
+    ).click();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe(
+      '3',
+    );
+
+    await typeFilter('name', 'a');
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe(
+      '1',
+    );
+  });
+
+  it('clears every filter from the filter sheet, telling the consumer and showing all rows again', async () => {
+    const received: MnColumnFilter[][] = [];
+    await render(
+      makeDataSource([nameColumn()], (filters) => received.push(filters)),
+      375,
+    );
+    (
+      fixture.nativeElement.querySelector(
+        'button[aria-controls="mn-table-filters-panel"]',
+      ) as HTMLButtonElement
+    ).click();
+    await fixture.whenStable();
+
+    await typeFilter('name', 'ada', 'panel');
+    await pastDebounce();
+    expect(received.at(-1)).toEqual([{ key: 'name', type: 'text', value: 'ada' }]);
+
+    const clear = Array.from(document.querySelectorAll('mn-bottom-sheet button')).find(
+      (b) => b.textContent?.trim() === 'Clear all',
+    ) as HTMLButtonElement;
+    expect(clear, 'a clear-all button while a filter is set').toBeTruthy();
+    clear.click();
+    await fixture.whenStable();
+
+    expect(received.at(-1)).toEqual([]);
+    expect(
+      Array.from(document.querySelectorAll('mn-bottom-sheet button')).some(
+        (b) => b.textContent?.trim() === 'Clear all',
+      ),
+    ).toBe(false);
+  });
 
   /**
    * Every filter type renders as an ordinary control in the header row. Rich types
    * used to hide behind a button that opened a floating panel; that cost a click to
    * discover and a click to apply, and gave no hint a column was filterable at all.
    */
-  it('renders every filter type inline, with no popover trigger', () => {
-    const component = fixture.componentInstance;
+  it('renders every filter type inline, with no popover trigger', async () => {
     const columns = [nameColumn(), ageColumn()];
-    component.dataSource = makeDataSource(columns);
-    fixture.detectChanges();
+    await render(makeDataSource(columns));
 
     const filterRow: HTMLTableRowElement =
       fixture.nativeElement.querySelector('thead tr:nth-child(2)');
@@ -241,23 +321,18 @@ describe('MnTable column filters', () => {
    * complete the wizard instead of narrowing the rows. The table's own controls are
    * chrome, not form data, and must never submit.
    */
-  it('does not let Enter in the search or filter inputs submit a surrounding form', () => {
-    const component = fixture.componentInstance;
-    component.dataSource = makeDataSource([nameColumn()]);
-    component.dataSource.canSearch = true;
-    fixture.detectChanges();
+  it('does not let Enter in the search or filter inputs submit a surrounding form', async () => {
+    await render(makeDataSource([nameColumn()], undefined, { canSearch: true }));
 
     const inputs: HTMLInputElement[] = Array.from(
       fixture.nativeElement.querySelectorAll('input[type="search"], input[type="text"]'),
     );
-    expect(inputs.length).toBeGreaterThan(0);
+    expect(inputs.length).toBe(2);
 
     for (const input of inputs) {
       const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
       input.dispatchEvent(event);
-      expect(event.defaultPrevented)
-        .withContext(`Enter in ${input.type} input must not submit`)
-        .toBeTrue();
+      expect(event.defaultPrevented, `Enter in ${input.type} input must not submit`).toBe(true);
     }
   });
 
@@ -265,30 +340,16 @@ describe('MnTable column filters', () => {
    * Every row, the last one included, ends in the same light divider. The last row used to get
    * a black border, a line no other row has.
    */
-  it('gives the last row the same light divider as the others, not a black line', () => {
-    fixture.componentInstance.dataSource = makeDataSource([nameColumn()]);
-    fixture.detectChanges();
+  it('gives the last row the same light divider as the others, not a black line', async () => {
+    await render(makeDataSource([nameColumn()]));
 
-    const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('tbody tr'));
-    expect(rows.length).toBe(ROWS.length);
-    for (const row of rows) {
+    const bodyRows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('tbody tr'));
+    expect(bodyRows.length).toBe(ROWS.length);
+    for (const row of bodyRows) {
       expect(row.classList).toContain('border-base-300');
       expect(row.classList).not.toContain('border-black');
     }
   });
-
-  /** An age column filtered with a single-value select. */
-  function ageSelectColumn(filterPlaceholder?: string): ColumnDefinition<Row> {
-    return {
-      key: 'age',
-      header: 'Age',
-      cell: (row) => String(row.age),
-      filterable: true,
-      filterType: 'select',
-      filterPlaceholder,
-      filterOptions: [{ label: '36', value: '36' }],
-    };
-  }
 
   /** The text the select filter's trigger shows. */
   function selectFilterText(): string {
@@ -303,16 +364,14 @@ describe('MnTable column filters', () => {
    * placeholder for an empty value, so without being handed the column's "All" it read the
    * generic "Select...", as if the filter still wanted a choice.
    */
-  it('shows the column\'s own "All" label on an unfiltered select filter', () => {
-    fixture.componentInstance.dataSource = makeDataSource([ageSelectColumn('Alle')]);
-    fixture.detectChanges();
+  it('shows the column\'s own "All" label on an unfiltered select filter', async () => {
+    await render(makeDataSource([ageSelectColumn('Alle')]));
 
     expect(selectFilterText()).toContain('Alle');
   });
 
-  it('falls back to "All", never "Select...", when the column sets no placeholder', () => {
-    fixture.componentInstance.dataSource = makeDataSource([ageSelectColumn()]);
-    fixture.detectChanges();
+  it('falls back to "All", never "Select...", when the column sets no placeholder', async () => {
+    await render(makeDataSource([ageSelectColumn()]));
 
     expect(selectFilterText()).toContain('All');
     expect(selectFilterText()).not.toContain('Select');

@@ -43,6 +43,7 @@ import {FormsModule} from '@angular/forms';
 import {MnCollectionPagination, MnSelectableCollectionBase} from '../mn-collection';
 import {MnButton} from 'mn-angular-lib/button';
 import {MnBottomSheet} from 'mn-angular-lib/bottom-sheet';
+import {MnCollectionEmptyView} from '../mn-collection/mn-collection-empty.component';
 import { LucideDynamicIcon } from '@lucide/angular';
 import * as lucide from 'lucide';
 import { lucideIcons, MN_IN_BOTTOM_SHEET, MN_IN_MODAL } from 'mn-angular-lib/core';
@@ -67,7 +68,7 @@ export type MnTableRowTap = 'select' | 'click' | 'detail' | 'none';
 @Component({
   selector: 'mn-table',
   standalone: true,
-  imports: [NgClass, NgTemplateOutlet, MnCheckbox, MnHiddenBelowDirective, MnShowAboveDirective, MnShowBelowDirective, MnInputField, MnSelect, MnMultiSelect, MnDropdown, MnSkeleton, FormsModule, MnCollectionPagination, MnButton, MnBottomSheet, LucideDynamicIcon],
+  imports: [NgClass, NgTemplateOutlet, MnCheckbox, MnHiddenBelowDirective, MnShowAboveDirective, MnShowBelowDirective, MnInputField, MnSelect, MnMultiSelect, MnDropdown, MnSkeleton, FormsModule, MnCollectionPagination, MnButton, MnBottomSheet, LucideDynamicIcon, MnCollectionEmptyView],
   templateUrl: './mn-table.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Block-level so the host has a definite width for the @container chrome inside it.
@@ -395,7 +396,7 @@ export class MnTable<T = object>
 
   /** The phone "Load more" button's label: the consumer's, the app's convention key, or English. */
   get phoneLoadMoreLabel(): string {
-    return this.dataSource.labels?.loadMore ?? this.resolveLabel(undefined, 'mnCollection.loadMore', 'Load more');
+    return this.resolvedLabels?.loadMore ?? this.resolveLabel(undefined, 'mnCollection.loadMore', 'Load more');
   }
 
   /** A grown phone list has no pager to hold steady, so it keeps no full-page height floor. */
@@ -452,6 +453,11 @@ export class MnTable<T = object>
   /** How many column filters are set, shown as a count on the filter button. */
   get activeFilterCount(): number {
     return this.activeColumnFilters.length;
+  }
+
+  /** A column filter narrows the rows as much as a search does. */
+  override get isNarrowed(): boolean {
+    return super.isNarrowed || this.activeFilterCount > 0;
   }
 
   /**
@@ -816,7 +822,7 @@ export class MnTable<T = object>
    * @param column - The filtered column.
    */
   filterLabel(column: ColumnDefinition<T>): string {
-    return typeof column.header === 'string' ? this.headerText(column) : column.key;
+    return this.isTemplateRef(column.header) ? column.key : this.headerText(column) || column.key;
   }
 
   /**
@@ -906,7 +912,7 @@ export class MnTable<T = object>
     return this.resolveLabel(
       this.dataSource.searchPlaceholderKey,
       'mnCollection.search',
-      this.dataSource.searchPlaceholder ?? 'Search...',
+      this.searchPlaceholderText ?? 'Search...',
     );
   }
 
@@ -1013,18 +1019,9 @@ export class MnTable<T = object>
    */
   protected override resolveTranslationKeys(): void {
     super.resolveTranslationKeys();
-    for (const col of this.dataSource.columns) {
-      if (col.headerKey) {
-        col.header = this.lang.t(col.headerKey);
-      }
-      if (col.filterPlaceholderKey) {
-        col.filterPlaceholder = this.lang.t(col.filterPlaceholderKey);
-      }
-      // Row actions are deliberately not pre-resolved here: `rowActionLabel` translates
-      // at render time (a locale change calls markForCheck, so the next pass picks the
-      // new text up), which keeps a per-row `label`/`labelKey` accessor intact instead
-      // of being flattened to one string for every row.
-    }
+    // Column texts are not written into the consumer's columns: headers resolve through
+    // `headerText`, filter placeholders through `filterPlaceholderText`, and row actions through
+    // `rowActionLabel`, all at render time (a locale change calls markForCheck).
     if (this.dataSource.filtersLabelKey) {
       this.dataSource.filtersLabel = this.lang.t(this.dataSource.filtersLabelKey);
     }
@@ -1036,7 +1033,7 @@ export class MnTable<T = object>
   }
 
   protected applyFilter(searchForItems: boolean): void {
-    let items = this.applySearchFilter(this.dataSource.dataRows.value ?? []);
+    let items = this.applySearchFilter(this.sourceRows);
 
     // Per-column filters. Skipped entirely when the consumer owns filtering: the
     // rows already are the filtered set, and re-filtering them locally would
@@ -1240,7 +1237,7 @@ export class MnTable<T = object>
 
   /** A stable, unique element id for a row's actions dropdown (aria wiring). */
   actionsDropdownId(column: ColumnDefinition<T>, row: T): string {
-    return `mn-table-actions-${column.key}-${this.dataSource.getID(row)}`;
+    return `mn-table-actions-${column.key}-${this.rowId(row)}`;
   }
 
   /** Maps a row's visible actions to mn-dropdown commands, binding the row into each. */
@@ -1429,7 +1426,18 @@ export class MnTable<T = object>
    * @returns The label.
    */
   filterAllLabel(column: ColumnDefinition<T>): string {
-    return column.filterPlaceholder ?? this.resolveLabel(undefined, 'mnCollection.filterAll', 'All');
+    return this.filterPlaceholderText(column) || this.resolveLabel(undefined, 'mnCollection.filterAll', 'All');
+  }
+
+  /**
+   * A column's filter placeholder: its `filterPlaceholderKey` translated, else its literal
+   * `filterPlaceholder`, else `''`. Resolved at render time, never written into the column.
+   * @param column The filtered column.
+   * @returns The placeholder.
+   */
+  filterPlaceholderText(column: ColumnDefinition<T>): string {
+    if (column.filterPlaceholderKey) return this.lang.t(column.filterPlaceholderKey);
+    return column.filterPlaceholder ?? '';
   }
 
   /** Filter options formatted for mn-select for a given column. */

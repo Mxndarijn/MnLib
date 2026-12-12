@@ -138,6 +138,13 @@ lang.registerTranslations('en', {
 });
 ```
 
+Registered texts merge key by key into what is loaded already; nested and dotted maps are both
+accepted. Every bundle is flattened to dotted keys once, when it arrives, so a lookup is a single
+property read. The `mnTranslate` pipe memoises its result per key, params, locale and
+registration, so it only re-translates when one of those changes.
+
+`setDebug(true)` (and `debug: true` in the config) only logs in a dev build.
+
 ## Integration with MnConfigService
 
 Config values can be either plain values or translatable markers using `{ $translate: "key" }`:

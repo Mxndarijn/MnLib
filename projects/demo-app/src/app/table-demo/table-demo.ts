@@ -1,9 +1,10 @@
-import { Component, OnInit, TemplateRef, viewChild } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { Component, OnInit, TemplateRef, viewChild, signal, WritableSignal } from '@angular/core';
 import {
+  actionsColumn,
   ColumnSortType,
   MnButton,
   MnCollectionState,
+  MnPagedCollection,
   MnTable,
   SortState,
   TableDataSource,
@@ -15,6 +16,7 @@ import {
   LucideShieldCheck,
   LucideShieldOff,
   LucideTrash2,
+  LucideUserPlus,
 } from '@lucide/angular';
 import { DemoPageComponent } from '../shared/demo-page.component';
 import { DemoExampleComponent } from '../shared/demo-example.component';
@@ -236,10 +238,10 @@ const ALL_USERS: User[] = [
 export class TableDemo implements OnInit {
   // ── Loading skeleton: default (no per-column customization) ──
   defaultSkeletonDataSource: TableDataSource<User> = {
-    dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+    rows: signal<User[]>([...SAMPLE_USERS]),
     getID: (row) => row.id,
     emptyMessage: 'No users found.',
-    state: MnCollectionState.LOADING,
+    state: signal(MnCollectionState.LOADING),
     skeletonRowCount: 4,
     canSearch: false,
     paginationMode: 'none',
@@ -262,10 +264,10 @@ export class TableDemo implements OnInit {
   readonly roleBadgeTpl = viewChild.required<TemplateRef<unknown>>('roleBadgeTpl');
   // ── Basic table ──
   basicDataSource: TableDataSource<User> = {
-    dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+    rows: signal<User[]>([...SAMPLE_USERS]),
     getID: (row) => row.id,
     emptyMessage: 'No users found.',
-    state: MnCollectionState.RETRIEVED,
+    state: signal(MnCollectionState.RETRIEVED),
     canSearch: false,
     paginationMode: 'none',
     appearance: { hover: true, striped: true },
@@ -306,10 +308,10 @@ export class TableDemo implements OnInit {
   profileSkeletonDataSource!: TableDataSource<User>;
   // ── Client-side paginated table ──
   clientPaginatedDataSource: TableDataSource<User> = {
-    dataRows: new BehaviorSubject<User[]>([...ALL_USERS]),
+    rows: signal<User[]>([...ALL_USERS]),
     getID: (row) => row.id,
     emptyMessage: 'No users found.',
-    state: MnCollectionState.RETRIEVED,
+    state: signal(MnCollectionState.RETRIEVED),
     canSearch: true,
     searchPlaceholder: 'Search client-side...',
     isInSearch: (row, term) =>
@@ -339,14 +341,14 @@ export class TableDemo implements OnInit {
   };
   // ── Selection table ──
   selectionDataSource: TableDataSource<User> = {
-    dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+    rows: signal<User[]>([...SAMPLE_USERS]),
     getID: (row) => row.id,
     emptyMessage: 'No users found.',
-    state: MnCollectionState.RETRIEVED,
+    state: signal(MnCollectionState.RETRIEVED),
     canSearch: false,
     paginationMode: 'none',
     selectionMode: 'multi',
-    selectedRows: new BehaviorSubject<User[]>([]),
+    selectedRows: signal<User[]>([]),
     appearance: { hover: true },
     columns: [
       { key: 'name', header: 'Name', cell: (row) => row.name },
@@ -360,31 +362,26 @@ export class TableDemo implements OnInit {
     return this.avatarColors[Number(user.id) % this.avatarColors.length];
   }
   // ── Paginated table (server-side) ──
-  paginatedDataSource: TableDataSource<User> = {
-    dataRows: new BehaviorSubject<User[]>([]),
-    getID: (row) => row.id,
-    emptyMessage: 'No users found.',
-    state: MnCollectionState.RETRIEVED,
-    canSearch: true,
-    searchPlaceholder: 'Search paginated users...',
-    paginationMode: 'paginated',
+  /**
+   * Owns the rows, state, total and the page/search query; spread its `source` into the data
+   * source and it reloads on every page, page-size and search change.
+   */
+  readonly pagedUsers = new MnPagedCollection<User>({
     pageSize: 5,
     pageSizeOptions: [5, 10, 15],
-    totalItems: ALL_USERS.length,
-    onPageChange: (page) => {
-      this.paginatedPage = page;
-      this.fetchPaginatedPage();
+    load: async (q) => {
+      // Stands in for an HTTP call.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const filtered = this.getFilteredUsers(q.search);
+      const start = (q.page - 1) * q.pageSize;
+      return { data: filtered.slice(start, start + q.pageSize), totalItems: filtered.length };
     },
-    onPageSizeChange: (size) => {
-      this.paginatedSize = size;
-      this.paginatedPage = 1;
-      this.fetchPaginatedPage();
-    },
-    onServerSearch: (term) => {
-      this.paginatedSearch = term;
-      this.paginatedPage = 1;
-      this.fetchPaginatedPage();
-    },
+  });
+
+  paginatedDataSource: TableDataSource<User> = {
+    ...this.pagedUsers.source,
+    canSearch: true,
+    searchPlaceholder: 'Search paginated users...',
     appearance: { hover: true, striped: true },
     columns: [
       {
@@ -421,10 +418,10 @@ export class TableDemo implements OnInit {
   };
   // ── Column filters table ──
   filterDataSource: TableDataSource<User> = {
-    dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+    rows: signal<User[]>([...SAMPLE_USERS]),
     getID: (row) => row.id,
     emptyMessage: 'No users match the filters.',
-    state: MnCollectionState.RETRIEVED,
+    state: signal(MnCollectionState.RETRIEVED),
     canSearch: false,
     paginationMode: 'none',
     appearance: { hover: true, striped: true },
@@ -476,32 +473,36 @@ export class TableDemo implements OnInit {
    *
    * Built in {@link ngOnInit} rather than as a field initializer: it reads
    * {@link roleRows}, and lint's member ordering is free to sort that private field
-   * below this one, which would leave `dataRows` undefined.
+   * below this one, which would leave `rows` undefined.
    */
   dataIconActionsDataSource!: TableDataSource<User>;
   // ── Empty table ──
+  /** No emptyTemplate: the built-in empty state, with an action, from translation keys. */
   emptyDataSource: TableDataSource<User> = {
-    dataRows: new BehaviorSubject<User[]>([]),
-    getID: (row) => row.id,
-    emptyMessage: 'No data available. Try adding some users.',
-    state: MnCollectionState.RETRIEVED,
+    rows: signal<User[]>([]),
     canSearch: false,
     paginationMode: 'none',
+    empty: {
+      titleKey: 'demo.table.emptyTitle',
+      bodyKey: 'demo.table.emptyBody',
+      icon: LucideUserPlus.icon,
+      action: { labelKey: 'demo.table.emptyAction', run: () => this.onAction('Add', null) },
+    },
     columns: [
-      { key: 'name', header: 'Name', cell: (row) => row.name },
-      { key: 'email', header: 'Email', cell: (row) => row.email },
+      { key: 'name', headerKey: 'demo.table.name', cell: (row) => row.name },
+      { key: 'email', headerKey: 'demo.table.email', cell: (row) => row.email },
     ],
   };
   // ── Searchable + load more table (server-side) ──
   searchDataSource: TableDataSource<User> = {
-    dataRows: new BehaviorSubject<User[]>([]),
+    rows: signal<User[]>([]),
     getID: (row) => row.id,
     emptyMessage: 'No users match your search.',
-    state: MnCollectionState.RETRIEVED,
+    state: signal(MnCollectionState.RETRIEVED),
     canSearch: true,
     searchPlaceholder: 'Search users...',
     paginationMode: 'load-more',
-    totalItems: ALL_USERS.length,
+    totalItems: signal<number | undefined>(ALL_USERS.length),
     onLoadMore: () => this.fetchLoadMoreBatch(false),
     onServerSearch: (term) => {
       this.loadMoreSearch = term;
@@ -532,7 +533,7 @@ export class TableDemo implements OnInit {
   singleActionDataSource!: TableDataSource<User>;
 
   /** Own row stream for the data-icon demo, so promoting a user repaints the table. */
-  private roleRows = new BehaviorSubject<User[]>([...SAMPLE_USERS]);
+  private roleRows = signal<User[]>([...SAMPLE_USERS]);
   private readonly avatarColors = [
     '#0ea5e9',
     '#16a34a',
@@ -552,16 +553,13 @@ export class TableDemo implements OnInit {
       .toUpperCase();
   }
   // ── Server-side pagination state ──
-  private paginatedPage = 1;
-  private paginatedSize = 5;
-  private paginatedSearch = '';
 
   ngOnInit(): void {
     this.toolbarRightDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: true,
       searchPlaceholder: 'Search users...',
       paginationMode: 'none',
@@ -581,10 +579,10 @@ export class TableDemo implements OnInit {
       ],
     };
     this.actionsDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       appearance: { hover: true, bordered: true },
@@ -632,33 +630,28 @@ export class TableDemo implements OnInit {
 
     // A single action per row — inline when wide, in the row's sheet below 640px.
     this.singleActionDataSource = {
-      dataRows: this.roleRows,
+      rows: this.roleRows,
       getID: (row) => row.id,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       appearance: { hover: true },
       columns: [
         { key: 'name', header: 'Name', cell: (row) => row.name },
         { key: 'role', header: 'Role', cell: (row) => row.role },
-        {
-          key: 'actions',
-          header: 'Actions',
-          align: 'right',
-          sortType: ColumnSortType.NONE,
-          actions: [
-            { label: 'Edit', icon: LucidePencil.icon, run: (row) => this.onAction('Edit', row) },
-          ],
-        },
+        // actionsColumn(): key 'actions', headed by `common.actions`, left-aligned.
+        actionsColumn<User>([
+          { labelKey: 'demo.table.edit', icon: LucidePencil.icon, run: (row) => this.onAction('Edit', row) },
+        ]),
       ],
     };
 
     this.dataIconActionsDataSource = {
-      dataRows: this.roleRows,
+      rows: this.roleRows,
       getID: (row) => row.id,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       appearance: { hover: true },
@@ -698,10 +691,10 @@ export class TableDemo implements OnInit {
     };
 
     this.profileSkeletonDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       emptyMessage: 'No users found.',
-      state: MnCollectionState.LOADING,
+      state: signal(MnCollectionState.LOADING),
       skeletonRowCount: 4,
       canSearch: false,
       paginationMode: 'none',
@@ -737,7 +730,7 @@ export class TableDemo implements OnInit {
     };
 
     // Initialize paginated table with first page
-    this.fetchPaginatedPage();
+    void this.pagedUsers.reload();
 
     // Initialize load-more table with first batch
     this.fetchLoadMoreBatch(true);
@@ -750,23 +743,17 @@ export class TableDemo implements OnInit {
     alert('Toolbar button clicked!');
   }
 
-  onAction(action: string, user: User): void {
-    alert(`${action} ${user.name}`);
+  onAction(action: string, user: User | null): void {
+    alert(user ? `${action} ${user.name}` : action);
   }
 
   toolbarRightDataSource!: TableDataSource<User>;
 
   toggleSkeletonLoading(): void {
-    const loading = this.defaultSkeletonDataSource.state !== MnCollectionState.LOADING;
-    // mn-table is OnPush: replace the dataSource reference so the new state is detected.
-    this.defaultSkeletonDataSource = {
-      ...this.defaultSkeletonDataSource,
-      state: loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED,
-    };
-    this.profileSkeletonDataSource = {
-      ...this.profileSkeletonDataSource,
-      state: loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED,
-    };
+    const loading = this.defaultSkeletonDataSource.state?.() !== MnCollectionState.LOADING;
+    // The state is a signal: setting it repaints the collection.
+    (this.defaultSkeletonDataSource.state as WritableSignal<MnCollectionState>).set(loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED);
+    (this.profileSkeletonDataSource.state as WritableSignal<MnCollectionState>).set(loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED);
   }
 
   onSortChange(sort: SortState | null): void {
@@ -783,8 +770,8 @@ export class TableDemo implements OnInit {
    * @param user The user whose role to flip.
    */
   private toggleRole(user: User): void {
-    this.roleRows.next(
-      this.roleRows.value.map((row) =>
+    this.roleRows.set(
+      this.roleRows().map((row) =>
         row.id === user.id ? { ...row, role: row.role === 'Admin' ? 'Editor' : 'Admin' } : row,
       ),
     );
@@ -792,14 +779,14 @@ export class TableDemo implements OnInit {
 
   /** Removes the last row of the client-paginated table (demonstrates the no-jump fix). */
   removeClientRow(): void {
-    const rows = this.clientPaginatedDataSource.dataRows.value;
+    const rows = this.clientPaginatedDataSource.rows();
     if (rows.length === 0) return;
-    this.clientPaginatedDataSource.dataRows.next(rows.slice(0, -1));
+    (this.clientPaginatedDataSource.rows as WritableSignal<User[]>).set(rows.slice(0, -1));
   }
 
   /** Restores the full client-paginated dataset. */
   resetClientRows(): void {
-    this.clientPaginatedDataSource.dataRows.next([...ALL_USERS]);
+    (this.clientPaginatedDataSource.rows as WritableSignal<User[]>).set([...ALL_USERS]);
   }
 
   // ── Server-side simulation helpers ──
@@ -812,26 +799,18 @@ export class TableDemo implements OnInit {
     );
   }
 
-  private fetchPaginatedPage(): void {
-    const filtered = this.getFilteredUsers(this.paginatedSearch);
-    const start = (this.paginatedPage - 1) * this.paginatedSize;
-    const page = filtered.slice(start, start + this.paginatedSize);
-    this.paginatedDataSource.totalItems = filtered.length;
-    this.paginatedDataSource.dataRows.next(page);
-  }
-
   private fetchLoadMoreBatch(reset: boolean): void {
     const filtered = this.getFilteredUsers(this.loadMoreSearch);
     if (reset) {
       const batch = filtered.slice(0, this.loadMoreLoaded);
-      this.searchDataSource.totalItems = filtered.length;
-      this.searchDataSource.dataRows.next(batch);
+      (this.searchDataSource.totalItems as WritableSignal<number | undefined>).set(filtered.length);
+      (this.searchDataSource.rows as WritableSignal<User[]>).set(batch);
     } else {
       const nextBatch = filtered.slice(this.loadMoreLoaded, this.loadMoreLoaded + 5);
       this.loadMoreLoaded += nextBatch.length;
-      const current = this.searchDataSource.dataRows.value;
-      this.searchDataSource.totalItems = filtered.length;
-      this.searchDataSource.dataRows.next([...current, ...nextBatch]);
+      const current = this.searchDataSource.rows();
+      (this.searchDataSource.totalItems as WritableSignal<number | undefined>).set(filtered.length);
+      (this.searchDataSource.rows as WritableSignal<User[]>).set([...current, ...nextBatch]);
     }
   }
 }

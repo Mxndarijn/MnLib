@@ -1,4 +1,4 @@
-﻿import {
+import {
   AfterViewInit,
   ChangeDetectorRef,
   Component,
@@ -23,7 +23,7 @@ import {
   HourRow,
   resolveCalendarConfig,
 } from 'mn-angular-lib/calendar-core';
-import { CalendarDateFormatter } from 'mn-angular-lib/calendar-core';
+import { CALENDAR_DATE_FORMATTER, CalendarDateFormatter } from 'mn-angular-lib/calendar-core';
 import { DefaultCalendarDateFormatter } from 'mn-angular-lib/calendar-core';
 import { CalendarEventLayoutService } from 'mn-angular-lib/calendar-core';
 import { CalendarUtility } from 'mn-angular-lib/calendar-core';
@@ -32,8 +32,21 @@ import { MnLanguageService } from 'mn-angular-lib/core';
 
 /** Extended hour row with a pre-resolved display label. */
 type DisplayHourRow = {
+  /** Formatted hour label shown in the gutter. */
   hourLabel: string;
 } & HourRow;
+
+/** One rendered event segment with its grid placement resolved ahead of change detection. */
+type WeekEventLayout = {
+  /** Stable `@for` key: the event id plus the segment start (split segments share an id). */
+  key: string;
+  /** The (possibly split) event segment handed to the renderer. */
+  event: CalendarEvent;
+  /** CSS `grid-row` value. */
+  gridRow: string;
+  /** CSS `grid-column` value. */
+  gridColumn: string;
+};
 
 /**
  * Week grid view showing 7 day columns with half-hour time slots.
@@ -99,6 +112,10 @@ export class CalendarWeekComponent implements OnInit, AfterViewInit, OnDestroy {
   columns: ColumnDay[] = [];
   hourRows: DisplayHourRow[] = [];
   displayEvents: CalendarEvent[] = [];
+  /** {@link displayEvents} with their grid placement precomputed, as the template renders them. */
+  eventLayouts: WeekEventLayout[] = [];
+  /** CSS `grid-column` value per day header, precomputed alongside {@link eventLayouts}. */
+  headerColumns: string[] = [];
   totalRows = 0;
   currentTimeRow = 0;
   currentTimeCol = '';
@@ -109,13 +126,12 @@ export class CalendarWeekComponent implements OnInit, AfterViewInit, OnDestroy {
   private dayColumnMap: { subColumns: number; startCol: number }[] = [];
   private events: CalendarEvent[] = [];
   private destroy$ = new Subject<void>();
-  private formatter: CalendarDateFormatter;
+  /** Date formatter; the consumer's {@link CALENDAR_DATE_FORMATTER} when provided. */
+  private readonly formatter: CalendarDateFormatter =
+    inject<CalendarDateFormatter | null>(CALENDAR_DATE_FORMATTER, { optional: true }) ??
+    new DefaultCalendarDateFormatter();
   private resolvedConfig!: CalendarConfig;
   private currentTimeInterval?: ReturnType<typeof setInterval>;
-
-  constructor() {
-    this.formatter = new DefaultCalendarDateFormatter();
-  }
 
   ngOnInit() {
     this.resolvedConfig = this.config
@@ -209,21 +225,6 @@ export class CalendarWeekComponent implements OnInit, AfterViewInit, OnDestroy {
     this.eventClicked.emit(event);
   }
 
-  /** trackBy for hour rows. */
-  trackByHour(_index: number, row: DisplayHourRow): number {
-    return row.hour;
-  }
-
-  /** trackBy for day columns. */
-  trackByColumn(_index: number, col: ColumnDay): number {
-    return col.date.getTime();
-  }
-
-  /** trackBy for events. */
-  trackByEvent(_index: number, event: CalendarEvent): string {
-    return event.id;
-  }
-
   private async buildHourRows() {
     const hours = this.resolvedConfig.endHour - this.resolvedConfig.startHour;
     this.totalRows = hours * 2;
@@ -265,6 +266,7 @@ export class CalendarWeekComponent implements OnInit, AfterViewInit, OnDestroy {
         isToday: this.formatter.isSameDay(date, today),
       });
     }
+    this.refreshViewModel();
   }
 
   /** Filters, splits, and lays out events for the current week. */
@@ -304,6 +306,21 @@ export class CalendarWeekComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.buildGridColumns();
     this.updateCurrentTime();
+    this.refreshViewModel();
+  }
+
+  /**
+   * Resolves the header spans and every event's grid placement into plain fields,
+   * so the template reads values instead of re-running the lookups on each check.
+   */
+  private refreshViewModel(): void {
+    this.headerColumns = this.columns.map((_, i) => this.getHeaderColumn(i));
+    this.eventLayouts = this.displayEvents.map((event) => ({
+      key: `${event.id}|${event.startTime.getTime()}`,
+      event,
+      gridRow: this.getEventRow(event),
+      gridColumn: this.getEventColumn(event),
+    }));
   }
 
   /**

@@ -1,4 +1,4 @@
-import { Component, HostBinding, Input } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 import { MnBadgeTypes } from './mn-badgeTypes';
 import { mnBadgeVariants } from './mn-badgeVariants';
 
@@ -6,17 +6,22 @@ import { mnBadgeVariants } from './mn-badgeVariants';
   selector: 'span[mnBadge]',
   standalone: true,
   templateUrl: './mn-badge.html',
+  host: { '[class]': 'hostClasses()' },
 })
 export class MnBadge {
-  @Input() data: Partial<MnBadgeTypes> = {};
+  /** Look of the badge. `null`/`undefined` count as `{}`. */
+  readonly data = input<Partial<MnBadgeTypes>, Partial<MnBadgeTypes> | null | undefined>({}, {
+    transform: (value) => value ?? {},
+  });
 
-  @HostBinding('class')
-  get hostClasses(): string {
+  /** The tailwind-variants classes, recomputed only when {@link data} changes. */
+  protected readonly hostClasses = computed(() => {
+    const data = this.data();
     return mnBadgeVariants({
-      size: this.data.size,
-      variant: this.data.variant,
-      color: this.data.color,
-      wrap: this.data.wrap,
+      size: data.size,
+      variant: data.variant,
+      color: data.color,
+      wrap: data.wrap,
     });
-  }
+  });
 }

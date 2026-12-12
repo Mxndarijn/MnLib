@@ -40,6 +40,24 @@ export class StepBuilder<TModel = unknown> {
     return this;
   }
 
+  /** Sets the step title by translation key; translated when the modal opens. */
+  titleKey(key: string): this {
+    this.config.titleKey = key;
+    return this;
+  }
+
+  /** Sets the 'Next' label by translation key. */
+  nextLabelKey(key: string): this {
+    this.config.nextLabelKey = key;
+    return this;
+  }
+
+  /** Sets the 'Back' label by translation key. */
+  backLabelKey(key: string): this {
+    this.config.backLabelKey = key;
+    return this;
+  }
+
   state(state: StepState): this {
     this.config.state = state;
     return this;

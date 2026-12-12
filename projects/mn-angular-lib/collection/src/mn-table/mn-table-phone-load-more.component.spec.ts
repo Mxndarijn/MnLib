@@ -1,12 +1,14 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { Component, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { ColumnSortType, MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** A member row. */
-type Member = { id: string; name: string };
+type Member = {
+  id: string;
+  name: string;
+};
 
 /**
  * Builds members.
@@ -21,12 +23,14 @@ function members(count: number): Member[] {
 @Component({
   standalone: true,
   imports: [MnTable],
-  // A spec host stays Eager so fixture.detectChanges() reaches the OnPush table (see CLAUDE.md).
-  changeDetection: ChangeDetectionStrategy.Eager,
-  template: `<div style="width: 375px"><mn-table [dataSource]="dataSource"></mn-table></div>`,
+  template: `
+    @if (dataSource(); as source) {
+      <div style="width: 375px"><mn-table [dataSource]="source"></mn-table></div>
+    }
+  `,
 })
 class HostComponent {
-  dataSource!: TableDataSource<Member>;
+  readonly dataSource = signal<TableDataSource<Member> | undefined>(undefined);
 }
 
 /**
@@ -41,34 +45,46 @@ describe('MnTable phone "Load more" (below 640px)', () => {
    * Renders the host with a data source.
    * @param source The table's data source.
    */
-  function render(source: TableDataSource<Member>): void {
-    fixture.componentInstance.dataSource = source;
-    fixture.detectChanges();
+  async function render(source: TableDataSource<Member>): Promise<void> {
+    fixture.componentInstance.dataSource.set(source);
+    await fixture.whenStable();
     // Re-measure once laid out, as a real resize would.
     window.dispatchEvent(new Event('resize'));
-    fixture.detectChanges();
+    await fixture.whenStable();
   }
 
   /** @returns The composed rows that hold data (skeleton rows are aria-hidden). */
   function rows(): HTMLLIElement[] {
-    return (Array.from(fixture.nativeElement.querySelectorAll('[role="region"] ul > li')) as HTMLLIElement[])
-      .filter((li) => li.getAttribute('aria-hidden') !== 'true');
+    return (
+      Array.from(
+        fixture.nativeElement.querySelectorAll('[role="region"] ul > li'),
+      ) as HTMLLIElement[]
+    ).filter((li) => li.getAttribute('aria-hidden') !== 'true');
   }
 
   /** @returns The skeleton rows. */
   function skeletons(): HTMLLIElement[] {
-    return Array.from(fixture.nativeElement.querySelectorAll('[role="region"] ul > li[aria-hidden="true"]'));
+    return Array.from(
+      fixture.nativeElement.querySelectorAll('[role="region"] ul > li[aria-hidden="true"]'),
+    );
   }
 
   /** @returns The "Load more" button, or null. */
   function loadMore(): HTMLButtonElement | null {
-    return (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[])
-      .find((b) => b.textContent?.trim() === 'Load more') ?? null;
+    return (
+      (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[]).find(
+        (b) => b.textContent?.trim() === 'Load more',
+      ) ?? null
+    );
   }
 
   /** @returns The "10 of 25" line's text, or null. */
   function countText(): string | null {
-    return fixture.nativeElement.querySelector('span[aria-live="polite"].text-xs')?.textContent?.trim() ?? null;
+    return (
+      fixture.nativeElement
+        .querySelector('span[aria-live="polite"].text-xs')
+        ?.textContent?.trim() ?? null
+    );
   }
 
   /** @returns Whether the numbered pager is on screen. */
@@ -83,9 +99,11 @@ describe('MnTable phone "Load more" (below 640px)', () => {
    */
   function clientSource(count: number): TableDataSource<Member> {
     return {
-      dataRows: new BehaviorSubject<Member[]>(members(count)),
+      rows: signal<Member[]>(members(count)),
       getID: (m) => m.id,
-      columns: [{ key: 'name', header: 'Name', cell: (m) => m.name, sortType: ColumnSortType.ALPHABETICAL }],
+      columns: [
+        { key: 'name', header: 'Name', cell: (m) => m.name, sortType: ColumnSortType.ALPHABETICAL },
+      ],
       emptyMessage: 'None',
       canSearch: false,
       paginationMode: 'client-side-pagination',
@@ -100,16 +118,21 @@ describe('MnTable phone "Load more" (below 640px)', () => {
    * @param extra Further settings.
    * @returns The data source.
    */
-  function serverSource(total: number, sizes: number[] | null, extra: Partial<TableDataSource<Member>> = {}): TableDataSource<Member> {
+  function serverSource(
+    total: number,
+    sizes: number[] | null,
+    extra: Partial<TableDataSource<Member>> = {},
+  ): TableDataSource<Member> {
     return {
-      dataRows: new BehaviorSubject<Member[]>(members(Math.min(10, total))),
+      rows: signal<Member[]>(members(Math.min(10, total))),
+      state: signal(MnCollectionState.RETRIEVED),
       getID: (m) => m.id,
       columns: [{ key: 'name', header: 'Name', cell: (m) => m.name }],
       emptyMessage: 'None',
       canSearch: false,
       paginationMode: 'paginated',
       pageSize: 10,
-      totalItems: total,
+      totalItems: signal<number | undefined>(total),
       onPageChange: () => undefined,
       ...(sizes ? { onPageSizeChange: (size: number) => sizes.push(size) } : {}),
       ...extra,
@@ -126,87 +149,87 @@ describe('MnTable phone "Load more" (below 640px)', () => {
 
   afterEach(() => fixture?.destroy());
 
-  it('offers "Load more" with a count instead of the pager', () => {
-    render(clientSource(25));
+  it('offers "Load more" with a count instead of the pager', async () => {
+    await render(clientSource(25));
     expect(rows().length).toBe(10);
     expect(loadMore()).not.toBeNull();
     expect(countText()).toBe('10 of 25');
-    expect(hasPager()).toBeFalse();
+    expect(hasPager()).toBe(false);
   });
 
-  it('grows a client-side list by a page per tap, and stops at the end', () => {
-    render(clientSource(25));
+  it('grows a client-side list by a page per tap, and stops at the end', async () => {
+    await render(clientSource(25));
     loadMore()!.click();
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(rows().length).toBe(20);
     expect(countText()).toBe('20 of 25');
 
     loadMore()!.click();
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(rows().length).toBe(25);
     expect(loadMore()).toBeNull();
-    expect(hasPager()).toBeFalse();
+    expect(hasPager()).toBe(false);
   });
 
-  it('keeps a grown list through a resize that stays below 640px', () => {
-    render(clientSource(25));
+  it('keeps a grown list through a resize that stays below 640px', async () => {
+    await render(clientSource(25));
     loadMore()!.click();
-    fixture.detectChanges();
+    await fixture.whenStable();
     // A phone fires resize whenever its address bar slides.
     window.dispatchEvent(new Event('resize'));
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(rows().length).toBe(20);
   });
 
-  it('asks a server for a bigger first page and keeps the rows up while it loads', () => {
+  it('asks a server for a bigger first page and keeps the rows up while it loads', async () => {
     const sizes: number[] = [];
     const source = serverSource(30, sizes);
-    render(source);
+    await render(source);
     loadMore()!.click();
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(sizes).toEqual([20]);
 
     // The consumer marks the collection as loading, as loadCollection does.
-    source.state = MnCollectionState.LOADING;
-    fixture.detectChanges();
+    (source.state as WritableSignal<MnCollectionState>).set(MnCollectionState.LOADING);
+    await fixture.whenStable();
     expect(skeletons().length).toBe(0);
     expect(rows().length).toBe(10);
-    expect(loadMore()!.disabled).toBeTrue();
+    expect(loadMore()!.disabled).toBe(true);
 
-    source.state = MnCollectionState.RETRIEVED;
-    source.dataRows.next(members(20));
-    fixture.detectChanges();
+    (source.state as WritableSignal<MnCollectionState>).set(MnCollectionState.RETRIEVED);
+    (source.rows as WritableSignal<Member[]>).set(members(20));
+    await fixture.whenStable();
     expect(rows().length).toBe(20);
-    expect(loadMore()!.disabled).toBeFalse();
+    expect(loadMore()!.disabled).toBe(false);
     expect(countText()).toBe('20 of 30');
   });
 
-  it('counts and grows from the rows a server shows, not the size the table asked for', () => {
+  it('counts and grows from the rows a server shows, not the size the table asked for', async () => {
     // A consumer whose own first load (25) answers after the table's request for 10.
     const sizes: number[] = [];
     const source = serverSource(61, sizes);
-    source.dataRows.next(members(25));
-    render(source);
+    (source.rows as WritableSignal<Member[]>).set(members(25));
+    await render(source);
     expect(countText()).toBe('25 of 61');
     loadMore()!.click();
     expect(sizes).toEqual([35]);
   });
 
-  it('keeps the pager for a server source that cannot change its page size', () => {
-    render(serverSource(30, null));
+  it('keeps the pager for a server source that cannot change its page size', async () => {
+    await render(serverSource(30, null));
     expect(loadMore()).toBeNull();
-    expect(hasPager()).toBeTrue();
+    expect(hasPager()).toBe(true);
   });
 
-  it('hands back to the pager once the page reaches maxPageSize', () => {
+  it('hands back to the pager once the page reaches maxPageSize', async () => {
     const sizes: number[] = [];
     const source = serverSource(300, sizes, { maxPageSize: 20 });
-    render(source);
+    await render(source);
     loadMore()!.click();
-    source.dataRows.next(members(20));
-    fixture.detectChanges();
+    (source.rows as WritableSignal<Member[]>).set(members(20));
+    await fixture.whenStable();
     expect(sizes).toEqual([20]);
     expect(loadMore()).toBeNull();
-    expect(hasPager()).toBeTrue();
+    expect(hasPager()).toBe(true);
   });
 });

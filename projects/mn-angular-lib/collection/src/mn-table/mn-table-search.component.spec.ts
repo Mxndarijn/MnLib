@@ -1,7 +1,7 @@
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row shape used by the search auto-enable tests. */
@@ -37,11 +37,11 @@ describe('MnTable search auto-enable', () => {
     extra: Partial<TableDataSource<Row>> = {},
   ): TableDataSource<Row> {
     return {
-      dataRows: new BehaviorSubject<Row[]>(makeRows(rowCount)),
+      rows: signal<Row[]>(makeRows(rowCount)),
       getID: (row) => row.id,
       columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
       emptyMessage: 'No items',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       paginationMode: 'none',
       isInSearch: (row, term) => row.name.toLowerCase().includes(term),
       ...extra,
@@ -53,6 +53,21 @@ describe('MnTable search auto-enable', () => {
     return fixture.nativeElement.querySelector('input[type="search"]');
   }
 
+  /** Hands the table a data source and waits for the render. */
+  async function render(source: TableDataSource<Row>): Promise<void> {
+    fixture.componentRef.setInput('dataSource', source);
+    await fixture.whenStable();
+  }
+
+  /** Types a term into the search box and waits out its debounce. */
+  async function type(term: string): Promise<void> {
+    const input = searchInput()!;
+    input.value = term;
+    input.dispatchEvent(new Event('input'));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await fixture.whenStable();
+  }
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MnTable],
@@ -61,91 +76,80 @@ describe('MnTable search auto-enable', () => {
     fixture = TestBed.createComponent(MnTable<Row>);
   });
 
-  it('hides the search box below the default threshold when canSearch is unset', () => {
-    fixture.componentInstance.dataSource = makeDataSource(7);
-    fixture.detectChanges();
+  it('hides the search box below the default threshold when canSearch is unset', async () => {
+    await render(makeDataSource(7));
 
     expect(searchInput()).toBeNull();
   });
 
-  it('shows the search box once the row count reaches the default threshold of 8', () => {
-    fixture.componentInstance.dataSource = makeDataSource(8);
-    fixture.detectChanges();
+  it('shows the search box once the row count reaches the default threshold of 8', async () => {
+    await render(makeDataSource(8));
 
     expect(searchInput()).not.toBeNull();
   });
 
-  it('honours a custom searchThreshold', () => {
-    fixture.componentInstance.dataSource = makeDataSource(3, { searchThreshold: 3 });
-    fixture.detectChanges();
+  it('honours a custom searchThreshold', async () => {
+    await render(makeDataSource(3, { searchThreshold: 3 }));
 
     expect(searchInput()).not.toBeNull();
   });
 
-  it('never auto-enables when the source has no way to search', () => {
-    fixture.componentInstance.dataSource = makeDataSource(20, { isInSearch: undefined });
-    fixture.detectChanges();
+  it('never auto-enables when the source has no way to search', async () => {
+    await render(makeDataSource(20, { isInSearch: undefined }));
 
     expect(searchInput()).toBeNull();
   });
 
-  it('auto-enables for a server-searched source without a client predicate', () => {
-    fixture.componentInstance.dataSource = makeDataSource(8, {
+  it('auto-enables for a server-searched source without a client predicate', async () => {
+    await render(makeDataSource(8, {
       isInSearch: undefined,
       onServerSearch: () => undefined,
-    });
-    fixture.detectChanges();
+    }));
 
     expect(searchInput()).not.toBeNull();
   });
 
-  it('counts totalItems, not the current page, for a server-paginated source', () => {
-    fixture.componentInstance.dataSource = makeDataSource(5, {
+  it('counts totalItems, not the current page, for a server-paginated source', async () => {
+    await render(makeDataSource(5, {
       paginationMode: 'paginated',
-      totalItems: 40,
+      totalItems: signal<number | undefined>(40),
       onPageChange: () => undefined,
-    });
-    fixture.detectChanges();
+    }));
 
     expect(searchInput()).not.toBeNull();
   });
 
-  it('lets an explicit canSearch: false suppress the box on a long list', () => {
-    fixture.componentInstance.dataSource = makeDataSource(20, { canSearch: false });
-    fixture.detectChanges();
+  it('lets an explicit canSearch: false suppress the box on a long list', async () => {
+    await render(makeDataSource(20, { canSearch: false }));
 
     expect(searchInput()).toBeNull();
   });
 
-  it('lets an explicit canSearch: true force the box on a short list', () => {
-    fixture.componentInstance.dataSource = makeDataSource(2, { canSearch: true });
-    fixture.detectChanges();
+  it('lets an explicit canSearch: true force the box on a short list', async () => {
+    await render(makeDataSource(2, { canSearch: true }));
 
     expect(searchInput()).not.toBeNull();
   });
 
-  it('keeps the box while a term is typed even if the rows drop below the threshold', () => {
+  it('keeps the box while a term is typed even if the rows drop below the threshold', async () => {
     const ds = makeDataSource(8);
-    fixture.componentInstance.dataSource = ds;
-    fixture.detectChanges();
-    expect(fixture.componentInstance.isSearchable).toBeTrue();
+    await render(ds);
 
-    // A server-side search would replace dataRows with the (shorter) result set.
-    fixture.componentInstance.searchValue = 'Row 1';
-    ds.dataRows.next(makeRows(2));
+    await type('Row 1');
+    // A server-side search would replace rows with the (shorter) result set.
+    (ds.rows as WritableSignal<Row[]>).set(makeRows(2));
+    await fixture.whenStable();
 
-    expect(fixture.componentInstance.isSearchable).toBeTrue();
+    expect(searchInput()).not.toBeNull();
   });
 
-  it('filters rows through isInSearch once auto-enabled', () => {
-    fixture.componentInstance.dataSource = makeDataSource(10);
-    fixture.detectChanges();
+  it('filters rows through isInSearch once auto-enabled', async () => {
+    await render(makeDataSource(10));
 
-    fixture.componentInstance.searchValue = 'row 10';
-    (
-      fixture.componentInstance as unknown as { applyFilter(searchForItems: boolean): void }
-    ).applyFilter(false);
+    await type('row 10');
 
-    expect(fixture.componentInstance.filteredItems.map((r) => r.id)).toEqual(['10']);
+    const shown = Array.from(fixture.nativeElement.querySelectorAll('tbody tr'))
+      .map((row) => (row as HTMLElement).textContent?.trim());
+    expect(shown).toEqual(['Row 10']);
   });
 });

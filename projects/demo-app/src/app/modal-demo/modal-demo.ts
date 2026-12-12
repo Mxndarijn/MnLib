@@ -1,4 +1,4 @@
-import { Component, inject, TemplateRef, ViewChild, signal } from '@angular/core';
+import { Component, inject, input, TemplateRef, ViewChild, signal, WritableSignal } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { Validators } from '@angular/forms';
 import {
@@ -10,7 +10,9 @@ import {
   FieldKind,
   MnButton,
   MnCollectionState,
+  MnModalRef,
   MnModalService,
+  mnField,
   ModalBuilder,
   ModalCloseReason,
   ModalRef,
@@ -20,9 +22,45 @@ import {
   WizardFlowMode,
   WizardResult,
 } from 'mn-angular-lib';
-import { BehaviorSubject } from 'rxjs';
 import { DemoPageComponent } from '../shared/demo-page.component';
 import { DemoExampleComponent } from '../shared/demo-example.component';
+
+/** Roles offered by the key-based form demo; labels are `demo.modal.role.<value>`. */
+enum MemberRole {
+  MEMBER = 'MEMBER',
+  BOARD = 'BOARD',
+  ADMIN = 'ADMIN',
+}
+
+/** Model of the key-based form demo. */
+type MemberFormModel = {
+  name: string;
+  email: string;
+  role: MemberRole;
+  notes: string;
+  agree: boolean;
+};
+
+/**
+ * A custom modal body with signal inputs. v3 hands `inputs` (and `modalRef`) over through
+ * `ComponentRef.setInput`, so `input()` works where v2 needed `@Input()`.
+ */
+@Component({
+  selector: 'app-signal-body-demo',
+  standalone: true,
+  imports: [MnButton],
+  template: `
+    <div class="flex flex-col gap-3 p-1">
+      <p>{{ greeting() }}, {{ name() }}.</p>
+      <button mnButton type="button" [data]="{ color: 'primary', size: 'sm', variant: 'outline' }" (click)="modalRef()?.close('ok')">OK</button>
+    </div>
+  `,
+})
+class SignalBodyDemo {
+  readonly name = input.required<string>();
+  readonly greeting = input('Hello');
+  readonly modalRef = input<MnModalRef<string>>();
+}
 
 type UserFormModel = {
   firstName: string;
@@ -436,6 +474,34 @@ export class ModalDemo {
   }
 
   // Custom Template Modal
+  /** v3: every label is a translation key, and mnField turns required/max into validators. */
+  openKeyedFormModal() {
+    const config = ModalBuilder.form<MemberFormModel, MemberFormModel>()
+      .titleKey('demo.modal.title')
+      .i18n({ submitKey: 'demo.modal.save' })
+      .initialValue({ role: MemberRole.MEMBER, agree: false })
+      .field(mnField.text('name', 'demo.modal.name', { required: true, max: 80 }))
+      .field(mnField.text('email', 'demo.modal.email', { required: true, validators: [Validators.email] }))
+      .field(mnField.enumSelect('role', 'demo.modal.role', MemberRole, 'demo.modal.role.', { required: true }))
+      .field(mnField.textarea('notes', 'demo.modal.notes', { max: 500, rows: 3 }))
+      .field(mnField.checkbox('agree', 'demo.modal.agree', { required: true }))
+      .onComplete({ handle: (value) => this.lastResult.set(`Keyed form: ${JSON.stringify(value)}`) })
+      .build();
+    this.modalService.open(config);
+  }
+
+  /** v3: a custom body declaring signal inputs. */
+  openSignalBodyModal() {
+    const config = ModalBuilder.custom<string>()
+      .titleKey('demo.modal.bodyTitle')
+      .component(SignalBodyDemo)
+      .inputs({ name: 'Ada', greeting: 'Welcome' })
+      .build();
+    this.modalService.open(config).afterClosed$.subscribe((event) => {
+      this.lastResult.set(`Signal body: ${event.reason} ${event.result ?? ''}`);
+    });
+  }
+
   openCustomModal() {
     const config = ModalBuilder.custom()
       .title('User Overview')
@@ -680,11 +746,11 @@ export class ModalDemo {
     ];
 
     const dataSource: TableDataSource<TeamMember> = {
-      dataRows: new BehaviorSubject<TeamMember[]>(members),
+      rows: signal<TeamMember[]>(members),
       columns,
       getID: (r) => r.id,
       emptyMessage: 'No team members found',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: true,
       searchPlaceholder: 'Search members...',
       isInSearch: (row, term) =>
@@ -754,7 +820,7 @@ export class ModalDemo {
       department: DEPARTMENTS[i % DEPARTMENTS.length],
     }));
 
-    const rows = new BehaviorSubject<Employee[]>([]);
+    const rows = signal<Employee[]>([]);
     let page = 1;
     let size = 5;
     let search = '';
@@ -770,16 +836,16 @@ export class ModalDemo {
           (!roleFilter || e.role === roleFilter) &&
           (departmentFilter.length === 0 || departmentFilter.includes(e.department)),
       );
-      dataSource.totalItems = filtered.length;
+      (dataSource.totalItems as WritableSignal<number | undefined>).set(filtered.length);
       const start = (page - 1) * size;
-      rows.next(filtered.slice(start, start + size));
+      rows.set(filtered.slice(start, start + size));
     };
 
     const dataSource: TableDataSource<Employee> = {
-      dataRows: rows,
+      rows: rows,
       getID: (r) => r.id,
       emptyMessage: 'No employees found',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: true,
       searchPlaceholder: 'Search employees...',
       selectionMode: 'multi',
@@ -796,7 +862,7 @@ export class ModalDemo {
       paginationMode: 'paginated',
       pageSize: 5,
       pageSizeOptions: [5, 10, 25],
-      totalItems: ALL.length,
+      totalItems: signal<number | undefined>(ALL.length),
       onPageChange: (next) => {
         page = next;
         fetch();

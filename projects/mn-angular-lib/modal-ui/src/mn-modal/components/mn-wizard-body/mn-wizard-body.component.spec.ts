@@ -1,5 +1,6 @@
-import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
-import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
+import type { Mock } from 'vitest';
+import { Component, Input } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import {
@@ -15,30 +16,30 @@ import {
 @Component({
   selector: 'mn-lib-test-step-body',
   standalone: true,
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: '<div class="test-step-body">{{ associationId }}</div>',
 })
 class TestStepBodyComponent {
   /** Arbitrary input, asserted to be populated from `bodyInputs`. */
-  @Input() associationId?: string;
+  @Input()
+  associationId?: string;
 
   /** Populated automatically by the custom-body host. */
   modalRef?: MnModalRef<unknown>;
 }
 
-function createMockModalRef(): MnModalRef<unknown> {
+function createMockModalRef(): MnModalRef<WizardResult> {
   return {
-    close: jasmine.createSpy('close'),
-    dismiss: jasmine.createSpy('dismiss'),
+    close: vi.fn().mockName('close'),
+    dismiss: vi.fn().mockName('dismiss'),
     afterClosed$: {
       subscribe: () => {},
     },
-  } as unknown as MnModalRef<unknown>;
+  } as unknown as MnModalRef<WizardResult>;
 }
 
 describe('MnWizardBodyComponent', () => {
   let fixture: ComponentFixture<MnWizardBodyComponent>;
-  let component: MnWizardBodyComponent;
+  let modalRef: MnModalRef<WizardResult>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -46,63 +47,87 @@ describe('MnWizardBodyComponent', () => {
     }).compileComponents();
     // A destroyed wizard unwinds its entries with history.go; a real traversal
     // would land its popstate on the next spec's wizard.
-    spyOn(history, 'go');
+    vi.spyOn(history, 'go').mockReturnValue(undefined);
   });
 
-  function setup(config: WizardModalConfig): void {
+  /** Renders the wizard for a config, as the modal shell feeds it. */
+  async function setup(config: WizardModalConfig): Promise<void> {
     fixture = TestBed.createComponent(MnWizardBodyComponent);
-    component = fixture.componentInstance;
-    component.config = config;
-    component.modalRef = createMockModalRef() as unknown as MnModalRef<WizardResult>;
-    fixture.detectChanges();
+    modalRef = createMockModalRef();
+    fixture.componentRef.setInput('config', config);
+    fixture.componentRef.setInput('modalRef', modalRef);
+    await settle();
   }
 
-  it('pre-builds a host config for a component-body step, carrying its inputs', () => {
-    setup({
-      kind: ModalKind.WIZARD,
-      steps: [
-        {
-          id: 'preview',
-          title: 'Preview',
-          body: TestStepBodyComponent,
-          bodyInputs: { associationId: 'assoc-1' },
-        },
-      ],
-    } as WizardModalConfig);
+  /** Lets the view render and the wizard's async work (navigation, custom bodies) land. */
+  async function settle(): Promise<void> {
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve));
+    await fixture.whenStable();
+  }
 
-    const built = component.stepBodyConfigs['preview'];
-    expect(built).toBeTruthy();
-    expect(built.component).toBe(TestStepBodyComponent);
-    expect(built.inputs).toEqual({ associationId: 'assoc-1' });
-    expect(built.template).toBeUndefined();
-  });
+  /** The root element. */
+  function root(): HTMLElement {
+    return fixture.nativeElement as HTMLElement;
+  }
 
-  it('does not pre-build a host config for a plain-string body step', () => {
-    setup({
-      kind: ModalKind.WIZARD,
-      steps: [{ id: 'intro', title: 'Intro', body: 'Just some text' }],
-    } as WizardModalConfig);
+  /** The title of the step on screen. */
+  function currentStep(): string {
+    const wrappers = Array.from(
+      root().querySelectorAll<HTMLElement>('.flex-auto.overflow-y-auto h3'),
+    );
+    const shown = wrappers.filter((h) => (h.parentElement as HTMLElement).style.display !== 'none');
+    return shown.map((h) => h.textContent!.trim()).join(',');
+  }
 
-    expect(component.stepBodyConfigs['intro']).toBeUndefined();
-  });
+  /** The footer's buttons: Back first, Next / Complete last. */
+  function footerButtons(): HTMLButtonElement[] {
+    return Array.from(root().querySelectorAll<HTMLButtonElement>('.border-t button'));
+  }
 
-  it('does not pre-build a host config for a form-field step', () => {
-    setup({
-      kind: ModalKind.WIZARD,
-      steps: [
-        {
-          id: 'form',
-          title: 'Form',
-          fields: [{ kind: 'text', key: 'name', label: 'Name' } as never],
-        },
-      ],
-    } as WizardModalConfig);
+  /** Clicks the footer's Back (or Close) button. */
+  async function back(): Promise<void> {
+    footerButtons()[0].click();
+    await settle();
+  }
 
-    expect(component.stepBodyConfigs['form']).toBeUndefined();
-  });
+  /** The footer's Next or Complete button. */
+  function primary(): HTMLButtonElement {
+    const buttons = footerButtons();
+    return buttons[buttons.length - 1];
+  }
 
-  it('renders the component body and wires its inputs and modalRef', fakeAsync(() => {
-    setup({
+  /** Clicks Next or Complete. */
+  async function next(): Promise<void> {
+    primary().click();
+    await settle();
+  }
+
+  /**
+   * Clicks Complete and waits for the completion to finish. The wizard first unwinds its
+   * history entries and waits for the browser's popstate; `history.go` is stubbed here, so it
+   * falls back after 300 ms.
+   */
+  async function complete(): Promise<void> {
+    primary().click();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await settle();
+  }
+
+  /** Clicks a step in the progress bar (free flow). */
+  async function jumpTo(index: number): Promise<void> {
+    const steps = root().querySelectorAll<HTMLElement>('.relative.flex.flex-col.items-center');
+    steps[index].click();
+    await settle();
+  }
+
+  /** The shared step scroller. */
+  function scroller(): HTMLElement {
+    return root().querySelector<HTMLElement>('.flex-auto.overflow-y-auto')!;
+  }
+
+  it('renders a component-body step with its inputs and the modalRef', async () => {
+    await setup({
       kind: ModalKind.WIZARD,
       steps: [
         {
@@ -114,16 +139,39 @@ describe('MnWizardBodyComponent', () => {
       ],
     } as WizardModalConfig);
 
-    // The custom-body host attaches its component on a macrotask.
-    tick();
-    fixture.detectChanges();
-
     const rendered = fixture.debugElement.query(By.directive(TestStepBodyComponent));
     expect(rendered).toBeTruthy();
-    const instance = rendered.componentInstance as TestStepBodyComponent;
-    expect(instance.associationId).toBe('assoc-42');
-    expect(instance.modalRef).toBe(component.modalRef as unknown as MnModalRef<unknown>);
-  }));
+    expect(root().querySelector('.test-step-body')!.textContent).toBe('assoc-42');
+    expect((rendered.componentInstance as TestStepBodyComponent).modalRef).toBe(
+      modalRef as unknown as MnModalRef<unknown>,
+    );
+  });
+
+  it('renders a plain-string body as text, without a custom-body host', async () => {
+    await setup({
+      kind: ModalKind.WIZARD,
+      steps: [{ id: 'intro', title: 'Intro', body: 'Just some text' }],
+    } as WizardModalConfig);
+
+    expect(root().textContent).toContain('Just some text');
+    expect(root().querySelector('mn-custom-body-host')).toBeNull();
+  });
+
+  it('renders a form-field step as a form, without a custom-body host', async () => {
+    await setup({
+      kind: ModalKind.WIZARD,
+      steps: [
+        {
+          id: 'form',
+          title: 'Form',
+          fields: [{ kind: 'text', key: 'name', label: 'Name' } as never],
+        },
+      ],
+    } as WizardModalConfig);
+
+    expect(root().querySelector('mn-form-body input')).not.toBeNull();
+    expect(root().querySelector('mn-custom-body-host')).toBeNull();
+  });
 
   /**
    * Every step renders into one shared scroll container (inactive steps are hidden,
@@ -131,12 +179,9 @@ describe('MnWizardBodyComponent', () => {
    * wherever the previous one happened to be scrolled to.
    */
   describe('step body scroll position', () => {
-    /**
-     * A three-step wizard whose scroller is forced to overflow. FREE flow so the
-     * direct-jump case is reachable — `goToStep` is a no-op under LINEAR by design.
-     */
-    function setupScrollable(): HTMLElement {
-      setup({
+    /** A three-step FREE-flow wizard whose scroller is forced to overflow. */
+    async function setupScrollable(): Promise<HTMLElement> {
+      await setup({
         kind: ModalKind.WIZARD,
         flow: WizardFlowMode.FREE,
         steps: [
@@ -146,52 +191,47 @@ describe('MnWizardBodyComponent', () => {
         ],
       } as WizardModalConfig);
 
-      const scroller = component.stepScroller!.nativeElement;
+      const el = scroller();
       // The harness has no layout constraints, so give the scroller a real overflow.
-      scroller.style.height = '50px';
-      scroller.style.overflowY = 'auto';
+      el.style.height = '50px';
+      el.style.overflowY = 'auto';
       const filler = document.createElement('div');
       filler.style.height = '500px';
-      scroller.appendChild(filler);
-      return scroller;
+      el.appendChild(filler);
+      return el;
     }
 
     it('scrolls back to the top when advancing to the next step', async () => {
-      const scroller = setupScrollable();
-      scroller.scrollTop = 200;
-      expect(scroller.scrollTop)
-        .withContext('harness must actually be scrollable')
-        .toBeGreaterThan(0);
+      const el = await setupScrollable();
+      el.scrollTop = 200;
+      expect(el.scrollTop, 'harness must actually be scrollable').toBeGreaterThan(0);
 
-      await component.next();
-      fixture.detectChanges();
+      await next();
 
-      expect(component.currentStepId).toBe('two');
-      expect(scroller.scrollTop).toBe(0);
+      expect(currentStep()).toBe('Two');
+      expect(el.scrollTop).toBe(0);
     });
 
     it('scrolls back to the top when going back a step', async () => {
-      const scroller = setupScrollable();
-      await component.next();
-      scroller.scrollTop = 200;
-      expect(scroller.scrollTop).toBeGreaterThan(0);
+      const el = await setupScrollable();
+      await next();
+      el.scrollTop = 200;
+      expect(el.scrollTop).toBeGreaterThan(0);
 
-      await component.back();
-      fixture.detectChanges();
+      await back();
 
-      expect(component.currentStepId).toBe('one');
-      expect(scroller.scrollTop).toBe(0);
+      expect(currentStep()).toBe('One');
+      expect(el.scrollTop).toBe(0);
     });
 
     it('scrolls back to the top when jumping straight to a step', async () => {
-      const scroller = setupScrollable();
-      scroller.scrollTop = 200;
+      const el = await setupScrollable();
+      el.scrollTop = 200;
 
-      await component.goToStep(component.config.steps[2]);
-      fixture.detectChanges();
+      await jumpTo(2);
 
-      expect(component.currentStepId).toBe('three');
-      expect(scroller.scrollTop).toBe(0);
+      expect(currentStep()).toBe('Three');
+      expect(el.scrollTop).toBe(0);
     });
   });
 
@@ -213,9 +253,13 @@ describe('MnWizardBodyComponent', () => {
       return { mnWizard: step, mnWizardPos: pos, mnWizardId: ownId };
     }
 
-    function setupSteps(flow: WizardFlowMode, ids: string[], startStepId?: string): void {
+    async function setupSteps(
+      flow: WizardFlowMode,
+      ids: string[],
+      startStepId?: string,
+    ): Promise<void> {
       allowExit = true;
-      setup({
+      await setup({
         kind: ModalKind.WIZARD,
         flow,
         startStepId,
@@ -233,73 +277,72 @@ describe('MnWizardBodyComponent', () => {
     async function popTo(state: Record<string, unknown>): Promise<void> {
       history.replaceState(state, '');
       window.dispatchEvent(new PopStateEvent('popstate'));
-      await new Promise((resolve) => setTimeout(resolve));
-      fixture.detectChanges();
+      await settle();
     }
 
     it('steps back on popstate instead of leaving the wizard on step 2', async () => {
-      setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
-      await component.next();
-      expect(component.currentStepId).toBe('two');
+      await setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
+      await next();
+      expect(currentStep()).toBe('two');
 
       await popTo(entry('one', 0));
 
-      expect(component.currentStepId).toBe('one');
-      expect(component.modalRef.dismiss).not.toHaveBeenCalled();
+      expect(currentStep()).toBe('one');
+      expect(modalRef.dismiss).not.toHaveBeenCalled();
     });
 
     it('steps forward on popstate when the entry is further along', async () => {
-      setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
-      await component.next();
+      await setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
+      await next();
 
       await popTo(entry('one', 0));
-      expect(component.currentStepId).toBe('one');
+      expect(currentStep()).toBe('one');
 
       await popTo(entry('two', 1));
 
-      expect(component.currentStepId).toBe('two');
-      expect(component.modalRef.dismiss).not.toHaveBeenCalled();
+      expect(currentStep()).toBe('two');
+      expect(modalRef.dismiss).not.toHaveBeenCalled();
     });
 
     it('refuses Forward, sending the browser back, when the step may not be left', async () => {
-      setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
-      await component.next();
+      await setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
+      await next();
       await popTo(entry('one', 0));
       allowExit = false;
-      const back = spyOn(history, 'back');
+      const historyBack = vi.spyOn(history, 'back').mockReturnValue(undefined);
 
       await popTo(entry('two', 1));
 
-      expect(component.currentStepId).toBe('one');
-      expect(back).toHaveBeenCalledTimes(1);
+      expect(currentStep()).toBe('one');
+      expect(historyBack).toHaveBeenCalledTimes(1);
     });
 
     it('returns to the step jumped from, not the previous visible step (free flow)', async () => {
-      setupSteps(WizardFlowMode.FREE, ['one', 'two', 'three', 'four']);
-      await component.goToStep(component.visibleSteps[3]);
-      expect(component.currentStepId).toBe('four');
+      await setupSteps(WizardFlowMode.FREE, ['one', 'two', 'three', 'four']);
+      await jumpTo(3);
+      expect(currentStep()).toBe('four');
       expect(history.state).toEqual(entry('four', 1));
 
       await popTo(entry('one', 0));
 
-      expect(component.currentStepId).toBe('one');
-      expect(component.modalRef.dismiss).not.toHaveBeenCalled();
+      expect(currentStep()).toBe('one');
+      expect(modalRef.dismiss).not.toHaveBeenCalled();
     });
 
     it('re-points its only entry, not pops it, on UI Back from a later start step', async () => {
-      setupSteps(WizardFlowMode.FREE, ['one', 'two', 'three'], 'three');
-      const back = spyOn(history, 'back');
+      await setupSteps(WizardFlowMode.FREE, ['one', 'two', 'three'], 'three');
+      const historyBack = vi.spyOn(history, 'back').mockReturnValue(undefined);
 
-      await component.back();
+      await back();
 
-      expect(component.currentStepId).toBe('two');
-      expect(back).not.toHaveBeenCalled();
+      expect(currentStep()).toBe('two');
+      expect(historyBack).not.toHaveBeenCalled();
       expect(history.state).toEqual(entry('two', 0));
     });
 
     /** A one-step wizard whose completion handler is `handle`. */
-    function setupCompleting(handle: () => Promise<void | boolean>): void {
-      setup({
+    async function setupCompleting(handle: () => Promise<void | boolean>): Promise<void> {
+      await setup({
         kind: ModalKind.WIZARD,
         steps: [{ id: 'only', title: 'Only', body: 'Only' }],
         onComplete: { handle },
@@ -308,58 +351,60 @@ describe('MnWizardBodyComponent', () => {
     }
 
     it('unwinds its history before the completion handler runs (no dead Back after a navigate)', async () => {
-      const go = history.go as jasmine.Spy;
+      const go = history.go as Mock;
       let goCallsWhenHandled = -1;
-      setupCompleting(async () => {
-        goCallsWhenHandled = go.calls.count();
+      await setupCompleting(async () => {
+        goCallsWhenHandled = vi.mocked(go).mock.calls.length;
       });
 
-      await component.complete();
+      await complete();
 
-      expect(go).toHaveBeenCalledOnceWith(-1);
+      expect(go).toHaveBeenCalledTimes(1);
+
+      expect(go).toHaveBeenCalledWith(-1);
       expect(goCallsWhenHandled).toBe(1);
-      expect(component.modalRef.close).toHaveBeenCalled();
+      expect(modalRef.close).toHaveBeenCalled();
       // Already unwound: closing must not walk history a second time.
       fixture.destroy();
       expect(go).toHaveBeenCalledTimes(1);
     });
 
     it('pushes an entry again when the completion handler fails (wizard stays open)', async () => {
-      setupCompleting(async () => {
+      await setupCompleting(async () => {
         throw new Error('save failed');
       });
-      spyOn(console, 'error');
+      vi.spyOn(console, 'error').mockReturnValue(undefined);
 
-      await component.complete();
+      await complete();
 
-      expect(component.modalRef.close).not.toHaveBeenCalled();
+      expect(modalRef.close).not.toHaveBeenCalled();
       expect(history.state).toEqual(entry('only', 0));
     });
 
     it('pushes an entry again when onComplete returns false (wizard stays open)', async () => {
-      setupCompleting(async () => false);
+      await setupCompleting(async () => false);
 
-      await component.complete();
+      await complete();
 
-      expect(component.modalRef.close).not.toHaveBeenCalled();
+      expect(modalRef.close).not.toHaveBeenCalled();
       expect(history.state).toEqual(entry('only', 0));
     });
 
     it('dismisses the wizard on popstate at the first step (host page stays)', async () => {
-      setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
-      expect(component.currentStepId).toBe('one');
+      await setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
+      expect(currentStep()).toBe('one');
 
       // Leaving the first wizard entry drops mnWizard from history.state.
       await popTo({ host: true });
 
-      expect(component.modalRef.dismiss).toHaveBeenCalled();
+      expect(modalRef.dismiss).toHaveBeenCalled();
     });
 
-    it('does not walk history on destroy when the top entry is not the wizard\'s', async () => {
-      setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
-      await component.next();
+    it("does not walk history on destroy when the top entry is not the wizard's", async () => {
+      await setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
+      await next();
       history.pushState({ host: 'elsewhere' }, '');
-      const go = history.go as jasmine.Spy;
+      const go = history.go as Mock;
 
       fixture.destroy();
 
@@ -368,56 +413,57 @@ describe('MnWizardBodyComponent', () => {
   });
 
   describe('complete keep-open', () => {
+    /** A one-step wizard completing through `handler`. */
+    async function setupOneStep(handler: { handle: Mock }): Promise<void> {
+      await setup({
+        kind: ModalKind.WIZARD,
+        steps: [{ id: 'one', title: 'One', body: 'First step' }],
+        onComplete: handler,
+      } as WizardModalConfig);
+    }
+
     it('closes when onComplete returns void', async () => {
-      const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve()) };
-      setup({
-        kind: ModalKind.WIZARD,
-        steps: [{ id: 'one', title: 'One', body: 'First step' }],
-        onComplete: handler,
-      } as WizardModalConfig);
+      const handler = { handle: vi.fn().mockName('handle').mockResolvedValue(undefined) };
+      await setupOneStep(handler);
 
-      await component.complete();
+      await complete();
 
       expect(handler.handle).toHaveBeenCalled();
-      expect(component.modalRef.close).toHaveBeenCalled();
+      expect(modalRef.close).toHaveBeenCalled();
     });
 
-    it('keeps the wizard open when onComplete returns false', async () => {
-      const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve(false)) };
-      setup({
-        kind: ModalKind.WIZARD,
-        steps: [{ id: 'one', title: 'One', body: 'First step' }],
-        onComplete: handler,
-      } as WizardModalConfig);
+    it('keeps the wizard open and Complete usable when onComplete returns false', async () => {
+      const handler = { handle: vi.fn().mockName('handle').mockResolvedValue(false) };
+      await setupOneStep(handler);
 
-      await component.complete();
+      await complete();
 
       expect(handler.handle).toHaveBeenCalled();
-      expect(component.modalRef.close).not.toHaveBeenCalled();
-      expect(component.isCompleting).toBeFalse();
+      expect(modalRef.close).not.toHaveBeenCalled();
+      expect(primary().disabled).toBe(false);
     });
 
-    it('keeps the wizard open when onComplete throws', async () => {
+    it('keeps the wizard open and Complete usable when onComplete throws', async () => {
       const handler = {
-        handle: jasmine.createSpy('handle').and.returnValue(Promise.reject(new Error('rejected'))),
+        handle: vi
+          .fn()
+          .mockName('handle')
+          .mockImplementation(() => Promise.reject(new Error('rejected'))),
       };
-      setup({
-        kind: ModalKind.WIZARD,
-        steps: [{ id: 'one', title: 'One', body: 'First step' }],
-        onComplete: handler,
-      } as WizardModalConfig);
+      await setupOneStep(handler);
+      vi.spyOn(console, 'error').mockReturnValue(undefined);
 
-      await component.complete();
+      await complete();
 
       expect(handler.handle).toHaveBeenCalled();
-      expect(component.modalRef.close).not.toHaveBeenCalled();
-      expect(component.isCompleting).toBeFalse();
+      expect(modalRef.close).not.toHaveBeenCalled();
+      expect(primary().disabled).toBe(false);
     });
   });
 
   describe('formValidators errors', () => {
-    function setupWithFormValidator(): void {
-      setup({
+    async function setupWithFormValidator(): Promise<void> {
+      await setup({
         kind: ModalKind.WIZARD,
         steps: [
           {
@@ -434,36 +480,36 @@ describe('MnWizardBodyComponent', () => {
       } as unknown as WizardModalConfig);
     }
 
-    it('blocks next() and disables the step while formValidators report errors', async () => {
-      setupWithFormValidator();
-      const formBody = component.formBodies.first;
-      formBody.form.get('name')!.setValue('bad');
-      fixture.detectChanges();
+    /** Types into the step's name field. */
+    async function typeName(value: string): Promise<void> {
+      const input = root().querySelector<HTMLInputElement>('mn-form-body input')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await settle();
+    }
 
-      expect(formBody.form.valid).withContext('controls stay valid').toBeTrue();
-      expect(formBody.hasFormErrors).toBeTrue();
-      expect(component.isCurrentStepValid).toBeFalse();
+    it('blocks Next and shows the error while formValidators report errors', async () => {
+      await setupWithFormValidator();
+      await typeName('bad');
 
-      await component.next();
-      fixture.detectChanges();
+      expect(root().textContent).toContain('Name is not allowed');
+      expect(primary().disabled).toBe(true);
 
-      expect(component.currentStepId).toBe('one');
+      await next();
+
+      expect(currentStep()).toBe('One');
     });
 
     it('advances once the formValidators error is cleared', async () => {
-      setupWithFormValidator();
-      const formBody = component.formBodies.first;
-      formBody.form.get('name')!.setValue('bad');
-      formBody.form.get('name')!.setValue('good');
-      fixture.detectChanges();
+      await setupWithFormValidator();
+      await typeName('bad');
+      await typeName('good');
 
-      expect(formBody.hasFormErrors).toBeFalse();
-      expect(component.isCurrentStepValid).toBeTrue();
+      expect(root().textContent).not.toContain('Name is not allowed');
 
-      await component.next();
-      fixture.detectChanges();
+      await next();
 
-      expect(component.currentStepId).toBe('two');
+      expect(currentStep()).toBe('Two');
     });
   });
 });

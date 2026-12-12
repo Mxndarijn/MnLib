@@ -1,13 +1,16 @@
-import { ChangeDetectionStrategy, Component, TemplateRef, ViewChild } from '@angular/core';
+import { Component, TemplateRef, ViewChild, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { ColumnSortType, MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row for the toolbar-wrap layout check. */
-type Row = { id: string; name: string; status: string };
+type Row = {
+  id: string;
+  name: string;
+  status: string;
+};
 
 /**
  * Hosts mn-table at ~600px with a non-wrapping left toolbar label beside search +
@@ -16,22 +19,22 @@ type Row = { id: string; name: string; status: string };
 @Component({
   standalone: true,
   imports: [MnTable],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
-    <div class="host" [style.width.px]="width" style="overflow-x: auto">
+    <div class="host" [style.width.px]="width()" style="overflow-x: auto">
       <ng-template #left>
         <span class="whitespace-nowrap text-lg font-semibold">Announcements list heading</span>
       </ng-template>
-      @if (dataSource) {
-        <mn-table [dataSource]="dataSource"></mn-table>
+      @if (dataSource(); as source) {
+        <mn-table [dataSource]="source"></mn-table>
       }
     </div>
   `,
 })
 class HostComponent {
-  width = 600;
-  dataSource: TableDataSource<Row> | null = null;
-  @ViewChild('left', { static: true }) left!: TemplateRef<unknown>;
+  readonly width = signal(600);
+  readonly dataSource = signal<TableDataSource<Row> | null>(null);
+  @ViewChild('left', { static: true })
+  left!: TemplateRef<unknown>;
 }
 
 describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
@@ -45,11 +48,14 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
     fixture = TestBed.createComponent(HostComponent);
   });
 
-  function render(width = 600): { host: HTMLElement; toolbar: HTMLElement } {
+  async function render(width = 600): Promise<{
+    host: HTMLElement;
+    toolbar: HTMLElement;
+  }> {
     const hostCmp = fixture.componentInstance;
-    hostCmp.width = width;
-    hostCmp.dataSource = {
-      dataRows: new BehaviorSubject<Row[]>([
+    hostCmp.width.set(width);
+    hostCmp.dataSource.set({
+      rows: signal<Row[]>([
         { id: '1', name: 'Alpha', status: 'Open' },
         { id: '2', name: 'Beta', status: 'Closed' },
       ]),
@@ -74,16 +80,16 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
         },
       ],
       emptyMessage: 'None',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       paginationMode: 'none',
       canSearch: true,
       filtersLabel: 'Filters',
       isInSearch: (row, term) => row.name.toLowerCase().includes(term),
       toolbarLeftTemplate: hostCmp.left,
-    };
-    fixture.detectChanges();
+    });
+    await fixture.whenStable();
     window.dispatchEvent(new Event('resize'));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const host = fixture.nativeElement.querySelector('.host') as HTMLElement;
     const tableEl = fixture.debugElement.query(By.directive(MnTable)).nativeElement as HTMLElement;
@@ -91,10 +97,10 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
     return { host, toolbar };
   }
 
-  it('wraps the toolbar at 600px so search + Filters never force horizontal scroll', () => {
-    const { host, toolbar } = render(600);
+  it('wraps the toolbar at 600px so search + Filters never force horizontal scroll', async () => {
+    const { host, toolbar } = await render(600);
 
-    expect(toolbar).withContext('toolbar should render').toBeTruthy();
+    expect(toolbar, 'toolbar should render').toBeTruthy();
     expect(toolbar.querySelector('input[type="search"]')).not.toBeNull();
     expect(toolbar.querySelector('button[aria-controls="mn-table-filters-panel"]')).not.toBeNull();
     expect(toolbar.textContent).toContain('Announcements list heading');
@@ -103,8 +109,9 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
     expect(toolbar.className.split(/\s+/)).toContain('flex-wrap');
     expect(toolbar.className.split(/\s+/)).toContain('min-w-0');
 
-    expect(host.scrollWidth)
-      .withContext(`host overflowed: scroll=${host.scrollWidth} client=${host.clientWidth}`)
-      .toBeLessThanOrEqual(host.clientWidth + 1);
+    expect(
+      host.scrollWidth,
+      `host overflowed: scroll=${host.scrollWidth} client=${host.clientWidth}`,
+    ).toBeLessThanOrEqual(host.clientWidth + 1);
   });
 });

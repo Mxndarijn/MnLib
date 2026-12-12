@@ -1,13 +1,17 @@
 {
   "name": "mn-angular-lib",
-  "version": "2.0.68",
+  "version": "3.0.0",
   "peerDependencies": {
     "@angular/common": "^22.1.7",
     "@angular/core": "^22.1.7",
+    "@angular/forms": "^22.1.7",
+    "@angular/platform-browser": "^22.1.7",
     "@angular/router": "^22.1.7",
     "@lucide/angular": "^1.18.0",
     "lucide": "^1.27.0",
-    "quill": "^2.0.3"
+    "quill": "^2.0.3",
+    "rxjs": "^7.8.0",
+    "tailwind-variants": "^4.0.1"
   },
   "peerDependenciesMeta": {
     "quill": {

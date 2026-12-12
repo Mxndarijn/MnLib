@@ -6,6 +6,7 @@ import {
   ModalCloseReason,
   BaseModalConfig,
 } from './mn-modal.types';
+import {copyModalTextTargets} from './mn-modal-text';
 
 export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
   private readonly closeSubject = new Subject<ModalCloseEvent<TResult>>();
@@ -18,10 +19,13 @@ export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
    * @param componentRef The rendered modal shell, or null while `MnModalService` is still
    * loading the modal components (`mn-angular-lib/modal-ui`); it is attached with {@link attach}.
    * @param config The modal's mutable working config, shared with the shell.
+   * @param resolveText Fills translation keys (`titleKey`, `labelKey`, …) into their texts; run
+   *   again after every {@link update}, so an update may carry keys too.
    */
   constructor(
     private componentRef: ComponentRef<unknown> | null,
-    private config: BaseModalConfig<TResult>
+    private config: BaseModalConfig<TResult>,
+    private readonly resolveText?: (config: object) => void,
   ) {}
 
   close(result?: TResult): void {
@@ -32,15 +36,39 @@ export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
     this.animateAndDestroy(event);
   }
 
+  /**
+   * Closes the modal without a result. Every modal kind runs its `onCancel` handler here, once,
+   * with the reason, before `afterClosed$` emits; a second dismiss does not run it again.
+   * @param reason Why the modal closed (cancel button, backdrop, Escape, programmatic, …).
+   */
   dismiss(reason: ModalCloseReason): void {
     const event: ModalCloseEvent<TResult> = {
       reason,
     };
-    this.animateAndDestroy(event);
+    const onCancel = this.closeRequested ? undefined : this.config.onCancel;
+    this.animateAndDestroy(event, onCancel && (() => onCancel(reason)));
   }
 
-  private async animateAndDestroy(event: ModalCloseEvent<TResult>): Promise<void> {
+  /**
+   * Plays the shell's closing animation, then emits and destroys.
+   * @param event What `afterClosed$` emits.
+   * @param beforeClose Awaited first. A handler that throws still lets the modal close; its error
+   *   is rethrown on its own task, so it reaches the global error reporting instead of vanishing.
+   */
+  private async animateAndDestroy(
+    event: ModalCloseEvent<TResult>,
+    beforeClose?: () => Promise<void> | void,
+  ): Promise<void> {
     this.closeRequested = true;
+    if (beforeClose) {
+      try {
+        await beforeClose();
+      } catch (error) {
+        setTimeout(() => {
+          throw error;
+        });
+      }
+    }
     const shell = this.componentRef?.instance as { startClosing?: () => Promise<void> } | undefined;
     if (shell && typeof shell.startClosing === 'function') {
       await shell.startClosing();
@@ -51,7 +79,9 @@ export class MnModalRef<TResult = unknown> implements ModalRef<TResult> {
   }
 
   update(config: Partial<BaseModalConfig<TResult>>): void {
-    Object.assign(this.config, config);
+    // Copied first, so the keys in an update are filled into the modal's own objects.
+    Object.assign(this.config, copyModalTextTargets(config));
+    this.resolveText?.(this.config);
     // Trigger change detection on the shell component, once it is rendered
     this.componentRef?.changeDetectorRef.detectChanges();
   }

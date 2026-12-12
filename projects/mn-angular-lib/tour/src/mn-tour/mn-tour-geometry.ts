@@ -90,14 +90,30 @@ export function findTourTarget(name: string, root: ParentNode = document): HTMLE
   return null;
 }
 
-/** How often (ms) a waiting step re-checks its target besides reacting to DOM mutations. */
+/**
+ * How often (ms) a waiting step re-checks its target besides reacting to DOM mutations. The poll
+ * is what notices a target turning visible through a class, style or transition change (which
+ * the observer deliberately ignores) and a cancellation while the DOM is quiet.
+ */
 const TARGET_POLL_MS = 50;
 
 /**
+ * What a waiting step's MutationObserver reacts to: a node inserted or removed anywhere, or a
+ * `data-tour` marker set on an existing element. Unfiltered attribute changes are left out on
+ * purpose: on a busy page every animated `style` and toggled `class` would otherwise run a
+ * document-wide query plus a layout read; the {@link TARGET_POLL_MS} poll covers those.
+ */
+const TARGET_OBSERVER_OPTIONS: MutationObserverInit = {
+  childList: true,
+  subtree: true,
+  attributeFilter: ['data-tour'],
+};
+
+/**
  * Resolves with the step's target as soon as it is rendered, or with null after `timeoutMs`.
- * Reacts to DOM mutations and also polls, because an element can become rendered without a
- * mutation in its own subtree (a parent's transition ends, a stylesheet loads). Never waits a
- * fixed delay when the target is already there.
+ * Reacts at once to the target (or its marker) entering the DOM, and polls for the rest, because
+ * an element can become rendered without a mutation the observer watches (a parent's class or
+ * transition, a stylesheet loading). Never waits a fixed delay when the target is already there.
  * @param name The `data-tour` value.
  * @param timeoutMs How long to wait at most.
  * @param isCancelled Stops the wait early (resolving null) once this returns true.
@@ -129,7 +145,7 @@ export function waitForTourTarget(
       if (el) finish(el);
     };
     const observer = new MutationObserver(check);
-    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    observer.observe(document.documentElement, TARGET_OBSERVER_OPTIONS);
     const poll = setInterval(check, TARGET_POLL_MS);
     const timeout = setTimeout(() => finish(findTourTarget(name)), timeoutMs);
   });

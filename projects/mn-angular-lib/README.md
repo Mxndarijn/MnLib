@@ -42,10 +42,10 @@ Once the project is built, you can publish your library by following these steps
 
 ## Running unit tests
 
-To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
+The specs run on [Vitest](https://vitest.dev) in a headless Chromium. How they are written, and the commands, are in [docs/TESTING.md](https://github.com/Mxndarijn/MnLib/blob/main/docs/TESTING.md):
 
 ```bash
-ng test
+npx ng test mn-angular-lib --watch=false
 ```
 
 ## Running end-to-end tests

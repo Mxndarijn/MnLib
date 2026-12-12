@@ -1,4 +1,4 @@
-import { Component, HostBinding, Input } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 import { MnIconChipTypes } from './mn-icon-chipTypes';
 import { mnIconChipVariants } from './mn-icon-chipVariants';
 
@@ -20,18 +20,20 @@ import { mnIconChipVariants } from './mn-icon-chipVariants';
   selector: 'mn-icon-chip',
   standalone: true,
   templateUrl: './mn-icon-chip.html',
-  host: { 'aria-hidden': 'true' },
+  host: { 'aria-hidden': 'true', '[class]': 'hostClasses()' },
 })
 export class MnIconChip {
-  /** Size and colour; see {@link MnIconChipTypes}. */
-  @Input() data: Partial<MnIconChipTypes> = {};
+  /** Size and colour; see {@link MnIconChipTypes}. `null`/`undefined` count as `{}`. */
+  readonly data = input<Partial<MnIconChipTypes>, Partial<MnIconChipTypes> | null | undefined>({}, {
+    transform: (value) => value ?? {},
+  });
 
-  /** The chip's own classes; the consumer's static classes merge with them. */
-  @HostBinding('class')
-  get hostClasses(): string {
-    return mnIconChipVariants({
-      size: this.data.size,
-      color: this.data.color,
-    });
-  }
+  /**
+   * The chip's own classes, recomputed only when {@link data} changes; the consumer's static
+   * classes merge with them.
+   */
+  protected readonly hostClasses = computed(() => {
+    const data = this.data();
+    return mnIconChipVariants({ size: data.size, color: data.color });
+  });
 }

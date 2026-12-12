@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { NG_VALUE_ACCESSOR, ControlValueAccessor } from '@angular/forms';
 import { ModalInputMap } from 'mn-angular-lib/modal-core';
+import { setComponentInputs } from '../mn-component-inputs';
 
 @Directive({
   selector: '[mnCustomFieldHost]',
@@ -40,11 +41,9 @@ export class MnCustomFieldHostDirective implements OnInit, OnDestroy, ControlVal
     this.vcr.clear();
     this.componentRef = this.vcr.createComponent(this.component);
 
-    // Pass inputs to the component
+    // Inputs go through setInput, so a custom field may declare signal `input()`s.
     if (this.inputs) {
-      Object.entries(this.inputs).forEach(([key, value]) => {
-        (this.componentRef!.instance as Record<string, unknown>)[key] = value;
-      });
+      setComponentInputs(this.componentRef, this.inputs);
     }
 
     // Wire up value accessor if the component supports it

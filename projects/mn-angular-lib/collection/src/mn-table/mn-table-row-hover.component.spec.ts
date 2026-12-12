@@ -1,8 +1,7 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { BehaviorSubject } from 'rxjs';
 import { MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row shape used by the row-hover tests. */
@@ -18,14 +17,14 @@ type Row = {
  */
 function makeDataSource(overrides: Partial<TableDataSource<Row>> = {}): TableDataSource<Row> {
   return {
-    dataRows: new BehaviorSubject<Row[]>([
+    rows: signal<Row[]>([
       { id: '1', name: 'Alice' },
       { id: '2', name: 'Bob' },
     ]),
     getID: (row) => row.id,
     columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
     emptyMessage: 'No items',
-    state: MnCollectionState.RETRIEVED,
+    state: signal(MnCollectionState.RETRIEVED),
     canSearch: false,
     ...overrides,
   };
@@ -35,11 +34,10 @@ function makeDataSource(overrides: Partial<TableDataSource<Row>> = {}): TableDat
 @Component({
   standalone: true,
   imports: [MnTable],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<mn-table [dataSource]="dataSource" (rowClick)="clicked = $event"></mn-table>`,
 })
 class RowClickHostComponent {
-  dataSource = makeDataSource();
+  readonly dataSource = makeDataSource();
   clicked: Row | null = null;
 }
 
@@ -61,10 +59,10 @@ describe('MnTable row hover', () => {
     }).compileComponents();
   });
 
-  it('leaves the rows of a table that does nothing on click plain', () => {
+  it('leaves the rows of a table that does nothing on click plain', async () => {
     const fixture = TestBed.createComponent(MnTable<Row>);
-    fixture.componentInstance.dataSource = makeDataSource();
-    fixture.detectChanges();
+    fixture.componentRef.setInput('dataSource', makeDataSource());
+    await fixture.whenStable();
 
     const rows = dataRows(fixture);
     expect(rows.length).toBe(2);
@@ -75,10 +73,10 @@ describe('MnTable row hover', () => {
     }
   });
 
-  it('washes and points at rows when the data source handles the click', () => {
+  it('washes and points at rows when the data source handles the click', async () => {
     const fixture = TestBed.createComponent(MnTable<Row>);
-    fixture.componentInstance.dataSource = makeDataSource({ onRowClick: () => undefined });
-    fixture.detectChanges();
+    fixture.componentRef.setInput('dataSource', makeDataSource({ onRowClick: () => undefined }));
+    await fixture.whenStable();
 
     for (const row of dataRows(fixture)) {
       expect(row.classList).toContain('hover:bg-base-200');
@@ -86,9 +84,9 @@ describe('MnTable row hover', () => {
     }
   });
 
-  it('washes and points at rows when the page binds (rowClick)', () => {
+  it('washes and points at rows when the page binds (rowClick)', async () => {
     const fixture = TestBed.createComponent(RowClickHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const rows = dataRows(fixture);
     for (const row of rows) {
@@ -100,13 +98,13 @@ describe('MnTable row hover', () => {
     expect(fixture.componentInstance.clicked?.id).toBe('1');
   });
 
-  it('keeps the pointer but drops the wash when a clickable table turns hover off', () => {
+  it('keeps the pointer but drops the wash when a clickable table turns hover off', async () => {
     const fixture = TestBed.createComponent(MnTable<Row>);
-    fixture.componentInstance.dataSource = makeDataSource({
+    fixture.componentRef.setInput('dataSource', makeDataSource({
       onRowClick: () => undefined,
       appearance: { hover: false },
-    });
-    fixture.detectChanges();
+    }));
+    await fixture.whenStable();
 
     for (const row of dataRows(fixture)) {
       expect(row.classList).not.toContain('hover:bg-base-200');

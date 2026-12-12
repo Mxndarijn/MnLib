@@ -1,4 +1,4 @@
-import { Component, provideZonelessChangeDetection } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { BehaviorSubject } from 'rxjs';
@@ -24,15 +24,16 @@ class ConfigStub {
 @Component({
   standalone: true,
   imports: [MnInputField, ReactiveFormsModule],
-  template: `<mn-lib-input-field [formControl]="control" [props]="props"></mn-lib-input-field>`,
+  template: `<mn-lib-input-field [formControl]="control" [props]="props()"></mn-lib-input-field>`,
 })
 class HostComponent {
   readonly control = new FormControl('');
-  props: MnInputProps = {
+  /** The field's props, replaced wholesale as a parent does on a language switch. */
+  readonly props = signal<MnInputProps>({
     id: 'search',
     type: 'text',
     label: 'Search',
-  };
+  });
 }
 
 /**
@@ -46,24 +47,23 @@ describe('MnInputField props changes', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         { provide: MnLanguageService, useClass: LanguageStub },
         { provide: MnConfigService, useClass: ConfigStub },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(HostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
-  it('updates the label when props is replaced', () => {
+  it('updates the label when props is replaced', async () => {
     expect(fixture.nativeElement.textContent).toContain('Search');
 
-    fixture.componentInstance.props = {
+    fixture.componentInstance.props.set({
       id: 'search',
       type: 'text',
       label: 'Zoeken',
-    };
-    fixture.detectChanges();
+    });
+    await fixture.whenStable();
 
     expect(fixture.nativeElement.textContent).toContain('Zoeken');
     expect(fixture.nativeElement.textContent).not.toContain('Search');

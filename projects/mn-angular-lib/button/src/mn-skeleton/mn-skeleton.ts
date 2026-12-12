@@ -1,4 +1,4 @@
-import { Component, HostBinding, Input } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 import { MnSkeletonProps } from './mn-skeletonTypes';
 import { mnSkeletonVariants } from './mn-skeletonVariants';
 
@@ -7,36 +7,32 @@ import { mnSkeletonVariants } from './mn-skeletonVariants';
   standalone: true,
   templateUrl: './mn-skeleton.html',
   styleUrls: ['./mn-skeleton.css'],
+  host: {
+    // Skeletons are decorative loading placeholders; hide them from assistive tech.
+    // The container that swaps skeleton↔content should carry aria-busy / a live region.
+    'aria-hidden': 'true',
+    '[class]': 'hostClasses()',
+    '[style.width]': 'data().width ?? null',
+    '[style.height]': 'data().height ?? null',
+    // The caller's appearDelay, overriding the stylesheet's 300 ms.
+    '[style.animation-delay]': 'appearDelay()',
+  },
 })
 export class MnSkeleton {
-  @Input() data: Partial<MnSkeletonProps> = {};
+  /** Shape and size of the placeholder. `null`/`undefined` count as `{}`. */
+  readonly data = input<Partial<MnSkeletonProps>, Partial<MnSkeletonProps> | null | undefined>({}, {
+    transform: (value) => value ?? {},
+  });
 
-  // Skeletons are decorative loading placeholders; hide them from assistive tech.
-  // The container that swaps skeleton↔content should carry aria-busy / a live region.
-  @HostBinding('attr.aria-hidden') readonly ariaHidden = 'true';
+  /** The tailwind-variants classes, recomputed only when {@link data} changes. */
+  protected readonly hostClasses = computed(() => mnSkeletonVariants({ shape: this.data().shape }));
 
-  @HostBinding('class')
-  get hostClasses(): string {
-    return mnSkeletonVariants({ shape: this.data.shape });
-  }
+  /** {@link MnSkeletonProps.appearDelay} as a CSS time, or null for the stylesheet's default. */
+  protected readonly appearDelay = computed(() => {
+    const delay = this.data().appearDelay;
+    return delay == null ? null : `${delay}ms`;
+  });
 
-  @HostBinding('style.width')
-  get width(): string | null {
-    return this.data.width ?? null;
-  }
-
-  @HostBinding('style.height')
-  get height(): string | null {
-    return this.data.height ?? null;
-  }
-
-  /** The caller's {@link MnSkeletonProps.appearDelay}, overriding the stylesheet's 300 ms. */
-  @HostBinding('style.animation-delay')
-  get appearDelay(): string | null {
-    return this.data.appearDelay == null ? null : `${this.data.appearDelay}ms`;
-  }
-
-  get isAnimated(): boolean {
-    return this.data.animated !== false;
-  }
+  /** Whether the shimmer runs. */
+  readonly isAnimated = computed(() => this.data().animated !== false);
 }

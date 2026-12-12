@@ -2,7 +2,7 @@ import {TemplateRef, Type} from '@angular/core';
 import {Observable} from 'rxjs';
 import {AsyncValidatorFn, ValidatorFn} from '@angular/forms';
 import {LucideIconData} from '@lucide/angular';
-import {TableDataSource} from 'mn-angular-lib/collection';
+import type {TableDataSource} from 'mn-angular-lib/collection';
 
 export { Type, TemplateRef };
 export type {LucideIconData};
@@ -274,7 +274,9 @@ export type StepBodyConfig = Type<unknown> | TemplateRef<unknown> | string;
 
 export type WizardStepConfig<TModel = unknown> = {
   id: ModalStepId;
-  title: string;
+  title?: string;
+  /** Translation key for the step title; translated by the modal when it opens. */
+  titleKey?: string;
   state?: StepState;
   body?: StepBodyConfig;
   /**
@@ -295,8 +297,12 @@ export type WizardStepConfig<TModel = unknown> = {
   validators?: StepValidator[];
   /** Custom label for the 'Next' button on this step */
   nextLabel?: string;
+  /** Translation key for {@link nextLabel}. */
+  nextLabelKey?: string;
   /** Custom label for the 'Back' button on this step */
   backLabel?: string;
+  /** Translation key for {@link backLabel}. */
+  backLabelKey?: string;
   /** Whether to hide the 'Back' button on this step */
   hideBack?: boolean;
   /** Condition to show/hide this entire step based on aggregated wizard data */
@@ -315,8 +321,14 @@ export type WizardResult = {
 
 type KeyOf<T> = unknown extends T ? string : keyof T & string;
 
+/** A field key of a form model: any string when the model is unknown. */
+export type MnFieldKey<T> = KeyOf<T>;
+
 export type SelectOption<TValue = unknown> = {
-  label: string;
+  /** Option text. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the option text; translated by the modal when it opens. */
+  labelKey?: string;
   value: TValue;
   state?: OptionState;
 }
@@ -324,11 +336,16 @@ export type SelectOption<TValue = unknown> = {
 export type TextFieldConfig<TModel = unknown> = {
   kind: FieldKind.TEXT;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   appearance?: FieldAppearance;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   placeholder?: string;
+  /** Translation key for the placeholder; translated by the modal when it opens. */
+  placeholderKey?: string;
   /** Whether this field is read-only (display only) */
   readOnly?: boolean;
   /** Whether this field is disabled */
@@ -350,10 +367,15 @@ export type TextFieldConfig<TModel = unknown> = {
 export type NumberFieldConfig<TModel = unknown> = {
   kind: FieldKind.NUMBER;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   placeholder?: string;
+  /** Translation key for the placeholder; translated by the modal when it opens. */
+  placeholderKey?: string;
   min?: number;
   max?: number;
   step?: number;
@@ -371,7 +393,10 @@ export type NumberFieldConfig<TModel = unknown> = {
 export type SelectFieldConfig<TModel = unknown, TValue = unknown> = {
   kind: FieldKind.SELECT;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   options: SelectOption<TValue>[];
   selectionMode?: SelectionMode;
   validators?: ValidatorFn[];
@@ -390,7 +415,10 @@ export type SelectFieldConfig<TModel = unknown, TValue = unknown> = {
 export type CheckboxFieldConfig<TModel = unknown> = {
   kind: FieldKind.CHECKBOX;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   defaultValue?: boolean;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
@@ -406,8 +434,13 @@ export type CheckboxFieldConfig<TModel = unknown> = {
 export type DateFieldConfig<TModel = unknown> = {
   kind: FieldKind.DATE;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   placeholder?: string;
+  /** Translation key for the placeholder; translated by the modal when it opens. */
+  placeholderKey?: string;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   minDate?: string;
@@ -424,8 +457,13 @@ export type DateFieldConfig<TModel = unknown> = {
 export type TextareaFieldConfig<TModel = unknown> = {
   kind: FieldKind.TEXTAREA;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   placeholder?: string;
+  /** Translation key for the placeholder; translated by the modal when it opens. */
+  placeholderKey?: string;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   rows?: number;
@@ -441,8 +479,13 @@ export type TextareaFieldConfig<TModel = unknown> = {
 export type DatetimeFieldConfig<TModel = unknown> = {
   kind: FieldKind.DATETIME;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   placeholder?: string;
+  /** Translation key for the placeholder; translated by the modal when it opens. */
+  placeholderKey?: string;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   mode?: 'date' | 'time' | 'datetime-local';
@@ -461,14 +504,21 @@ export type DatetimeFieldConfig<TModel = unknown> = {
 export type MultiSelectFieldConfig<TModel = unknown, TValue = unknown> = {
   kind: FieldKind.MULTI_SELECT;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   options: SelectOption<TValue>[];
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   /** Placeholder shown in the trigger while nothing is selected. */
   placeholder?: string;
+  /** Translation key for the placeholder; translated by the modal when it opens. */
+  placeholderKey?: string;
   searchable?: boolean;
   searchPlaceholder?: string;
+  /** Translation key for `searchPlaceholder`; translated by the modal when it opens. */
+  searchPlaceholderKey?: string;
   maxSelections?: number;
   /**
    * Forwarded to the underlying multi-select: once more than this many options are selected the
@@ -477,8 +527,12 @@ export type MultiSelectFieldConfig<TModel = unknown, TValue = unknown> = {
   collapseThreshold?: number;
   /** Forwarded summary text for the collapsed trigger; `{count}` is interpolated. */
   collapsePlaceholder?: string;
+  /** Translation key for `collapsePlaceholder`; translated by the modal when it opens. */
+  collapsePlaceholderKey?: string;
   /** Forwarded summary text shown when every option is selected. */
   allSelectedPlaceholder?: string;
+  /** Translation key for `allSelectedPlaceholder`; translated by the modal when it opens. */
+  allSelectedPlaceholderKey?: string;
   readOnly?: boolean;
   disabled?: boolean;
   visible?: FieldVisibilityCondition<TModel>;
@@ -493,8 +547,13 @@ export type MultiSelectFieldConfig<TModel = unknown, TValue = unknown> = {
 export type PasswordFieldConfig<TModel = unknown> = {
   kind: FieldKind.PASSWORD;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   placeholder?: string;
+  /** Translation key for the placeholder; translated by the modal when it opens. */
+  placeholderKey?: string;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   readOnly?: boolean;
@@ -509,7 +568,10 @@ export type PasswordFieldConfig<TModel = unknown> = {
 export type MultiSelectTableFieldConfig<TModel = unknown, TRow = unknown> = {
   kind: FieldKind.MULTI_SELECT_TABLE;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   /** The TableDataSource that powers the mn-table. selectionMode will be forced to 'multi'. */
   tableDataSource: TableDataSource<TRow>;
   /** Function to extract the value stored in the form from a selected row (default: getID) */
@@ -528,7 +590,10 @@ export type MultiSelectTableFieldConfig<TModel = unknown, TRow = unknown> = {
 export type SingleSelectTableFieldConfig<TModel = unknown, TRow = unknown> = {
   kind: FieldKind.SINGLE_SELECT_TABLE;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   /** The TableDataSource that powers the mn-table. selectionMode will be forced to 'single'. */
   tableDataSource: TableDataSource<TRow>;
   /** Function to extract the value stored in the form from a selected row (default: getID) */
@@ -547,7 +612,10 @@ export type SingleSelectTableFieldConfig<TModel = unknown, TRow = unknown> = {
 export type ColorFieldConfig<TModel = unknown> = {
   kind: FieldKind.COLOR;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   /** Default color value (hex string, e.g., '#ff0000') */
   defaultValue?: string;
   /** Predefined color swatches to show */
@@ -566,7 +634,10 @@ export type ColorFieldConfig<TModel = unknown> = {
 export type RatingFieldConfig<TModel = unknown> = {
   kind: FieldKind.RATING;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   /** Maximum rating value (default: 5) */
   max?: number;
   /** Icon to use for rating (default: 'star') */
@@ -587,7 +658,10 @@ export type RatingFieldConfig<TModel = unknown> = {
 export type SliderFieldConfig<TModel = unknown> = {
   kind: FieldKind.SLIDER;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   /** Minimum value (default: 0) */
   min?: number;
   /** Maximum value (default: 100) */
@@ -598,6 +672,8 @@ export type SliderFieldConfig<TModel = unknown> = {
   showValue?: boolean;
   /** Unit label displayed after the value (e.g., '%', 'px') */
   unit?: string;
+  /** Translation key for `unit`; translated by the modal when it opens. */
+  unitKey?: string;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   readOnly?: boolean;
@@ -612,7 +688,10 @@ export type SliderFieldConfig<TModel = unknown> = {
 export type FileFieldConfig<TModel = unknown> = {
   kind: FieldKind.FILE;
   key: KeyOf<TModel>;
-  label: string;
+  /** Field label. Usually omitted in favour of {@link labelKey}. */
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   /** Accepted file types (e.g., '.pdf,.jpg,image/*') */
   accept?: string;
   /** Allow multiple file selection */
@@ -625,12 +704,20 @@ export type FileFieldConfig<TModel = unknown> = {
   displayMode?: 'dropzone' | 'thumbnail' | 'list' | 'compact';
   /** Hint shown inside the empty dropzone */
   dropzoneHint?: string;
+  /** Translation key for `dropzoneHint`; translated by the modal when it opens. */
+  dropzoneHintKey?: string;
   /** Hint shown inside the dropzone while files are dragged over it */
   dropActiveHint?: string;
+  /** Translation key for `dropActiveHint`; translated by the modal when it opens. */
+  dropActiveHintKey?: string;
   /** Label for the "choose/replace file" affordance */
   replaceLabel?: string;
+  /** Translation key for `replaceLabel`; translated by the modal when it opens. */
+  replaceLabelKey?: string;
   /** Accessible label for the per-file remove button */
   removeLabel?: string;
+  /** Translation key for `removeLabel`; translated by the modal when it opens. */
+  removeLabelKey?: string;
   /** URL of an already-saved image to preview when no new file is selected (single mode) */
   currentUrl?: string | null;
   /** URLs of already-saved images to preview when nothing is selected (multiple mode) */
@@ -658,6 +745,8 @@ export type CustomFieldConfig<TModel = unknown> = {
   component: Type<unknown>;
   inputs?: ModalInputMap;
   label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   validators?: ValidatorFn[];
   asyncValidators?: AsyncValidatorFn[];
   visible?: FieldVisibilityCondition<TModel>;
@@ -710,9 +799,13 @@ export type FormRow<TModel = unknown> = {
 
 export type FormFieldGroup<TModel = unknown> = {
   /** Section header title */
-  title: string;
+  title?: string;
+  /** Translation key for the title; translated by the modal when it opens. */
+  titleKey?: string;
   /** Optional description below the section header */
   description?: string;
+  /** Translation key for the description; translated by the modal when it opens. */
+  descriptionKey?: string;
   /** Fields in this group */
   fields: FormFieldConfig<TModel>[];
   /** Optional rows layout for this group */
@@ -726,7 +819,9 @@ export type FormFieldGroup<TModel = unknown> = {
 // =========================
 
 export type ConfirmationActionConfig<TResult = unknown> = {
-  label: string;
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   style?: ActionStyle;
   handler?: ModalResultHandler<TResult>;
   /**
@@ -738,7 +833,9 @@ export type ConfirmationActionConfig<TResult = unknown> = {
 }
 
 export type CancellationActionConfig = {
-  label: string;
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   style?: ActionStyle;
   reason?: ModalCloseReason;
   /**
@@ -754,7 +851,9 @@ export type CancellationActionConfig = {
 // =========================
 
 export type ModalFooterAction<TResult = unknown> = {
-  label: string;
+  label?: string;
+  /** Translation key for the label; translated by the modal when it opens. */
+  labelKey?: string;
   style?: ActionStyle;
   /** Position in the footer: 'left' or 'right' (default: 'right') */
   position?: 'left' | 'right';
@@ -829,6 +928,9 @@ export type ModalI18nLabels = {
   confirm?: string;
 }
 
+/** A translation-key twin for every {@link ModalI18nLabels} entry (`submitKey`, `cancelKey`, …). */
+export type ModalI18nLabelKeys = { [K in keyof ModalI18nLabels as `${K}Key`]?: string };
+
 // =========================
 // Cancel / Dismiss Handler
 // =========================
@@ -838,8 +940,14 @@ export type ModalCancelHandler<_TResult = unknown> = (reason: ModalCloseReason) 
 export type BaseModalConfig<TResult = unknown> = {
   kind: ModalKind;
   title?: string;
+  /** Translation key for the title; translated by the modal when it opens. */
+  titleKey?: string;
   subtitle?: string;
+  /** Translation key for the subtitle. */
+  subtitleKey?: string;
   description?: string;
+  /** Translation key for the description. */
+  descriptionKey?: string;
   /** Width of the modal (uses ModalSize enum) */
   sizeWidth?: ModalSize;
   /** Height of the modal (uses ModalSize enum) */
@@ -860,12 +968,16 @@ export type BaseModalConfig<TResult = unknown> = {
   showActionIcons?: boolean;
   /** Polling configuration for periodic async operations */
   polling?: ModalPollingConfig<TResult>;
-  /** Handler called when the modal is cancelled or dismissed */
   readOnly?: boolean;
   disabled?: boolean;
+  /**
+   * Called once when the modal closes without a result (cancel, backdrop, Escape, Back on a
+   * wizard's first step, programmatic dismiss), with the reason, before `afterClosed$` emits.
+   * Not called when the modal completes.
+   */
   onCancel?: ModalCancelHandler<TResult>;
-  /** i18n labels for buttons and UI text */
-  i18n?: ModalI18nLabels;
+  /** i18n labels for buttons and UI text; each has a `…Key` twin taking a translation key. */
+  i18n?: ModalI18nLabels & ModalI18nLabelKeys;
   /** Animation configuration */
   animation?: AnimationOptions | AnimationOptions['type'];
   /**
@@ -922,7 +1034,13 @@ export type FormModalConfig<TModel = unknown, TResult = TModel> = {
 
 export type ConfirmationModalConfig<TResult = boolean> = {
   kind: ModalKind.CONFIRMATION;
+  /**
+   * The message. Required, so `MnModalService.open` can tell a confirmation's result type apart;
+   * the builder starts it as `''`, and {@link messageKey} fills it in.
+   */
   message: string;
+  /** Translation key for the message; translated by the modal when it opens. */
+  messageKey?: string;
   tone?: ConfirmationTone;
   confirm?: ConfirmationActionConfig<TResult>;
   cancel?: CancellationActionConfig;

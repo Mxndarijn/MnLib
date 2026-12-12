@@ -78,8 +78,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '24', cache: npm }
       - run: npm ci
-      # Thresholds live in karma.conf.js (coverageReporter.check).
-      - run: npx ng test mn-angular-lib --watch=false --browsers=ChromeHeadless --progress=false --code-coverage
+      # Vitest browser mode runs the specs in Playwright's headless Chromium.
+      - run: npx playwright install --with-deps chromium-headless-shell
+      # Thresholds live in angular.json (test.options.coverageThresholds).
+      - run: npx ng test mn-angular-lib --watch=false --coverage
         env: { CI: "true" }
 
   build:

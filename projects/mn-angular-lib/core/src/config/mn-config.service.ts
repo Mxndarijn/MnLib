@@ -1,4 +1,4 @@
-import {inject, Injectable, signal} from '@angular/core';
+import {inject, Injectable, isDevMode, signal} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
 import {firstValueFrom} from 'rxjs';
 import {MnConfigFile, MnConfigSettings} from './mn-config.types';
@@ -53,7 +53,7 @@ export class MnConfigService {
    * Consumers should typically call this via the APP_INITIALIZER helper.
    */
   async load(url: string, debugMode = false): Promise<void> {
-    this._debugMode = debugMode;
+    this._debugMode = debugMode && isDevMode();
     this.lang.setDebug(debugMode);
     let text: string;
 

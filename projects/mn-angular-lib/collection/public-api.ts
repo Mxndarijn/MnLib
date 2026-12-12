@@ -9,3 +9,4 @@ export * from './src/mn-collection';
 export * from './src/mn-table';
 export * from './src/mn-list';
 export * from './src/mn-grid';
+export * from './src/mn-collection-store';

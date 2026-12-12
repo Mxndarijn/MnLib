@@ -1,7 +1,4 @@
-/* Aggregate CSS entry for consumers. This file is included in the package assets. */
+/* Aggregate CSS entry for consumers. This file is included in the package assets.
+   Component stylesheets (alert outlet, rich-text editor) ship with their components and are
+   not imported here again; styles.css already imports Tailwind once. */
 @import './styles.css';
-/* Feature styles */
-@import '../../../alert/src/mn-alert/mn-alert-outlet/mn-alert-outlet.css';
-@import '../../../rich-text-editor/src/mn-rich-text-editor/mn-rich-text-editor.component.css';
-@import "tailwindcss";
-

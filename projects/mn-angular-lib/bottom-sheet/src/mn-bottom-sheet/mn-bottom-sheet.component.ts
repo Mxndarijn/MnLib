@@ -1,4 +1,5 @@
 import {
+  afterNextRender,
   ChangeDetectorRef,
   Component,
   ElementRef,
@@ -9,10 +10,22 @@ import {
   OnDestroy,
   OnInit,
   Output,
+  Renderer2,
   viewChild,
 } from '@angular/core';
 import { NgClass } from '@angular/common';
-import { MN_IN_BOTTOM_SHEET } from 'mn-angular-lib/core';
+import { MN_IN_BOTTOM_SHEET, MN_IN_MODAL } from 'mn-angular-lib/core';
+
+/** Elements the Tab trap cycles through: everything reachable with the Tab key. */
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[contenteditable="true"]',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
 
 /**
  * A viewport-anchored bottom sheet — the mobile presentation shared by the modal
@@ -36,6 +49,20 @@ import { MN_IN_BOTTOM_SHEET } from 'mn-angular-lib/core';
  *
  * The multi-select and dropdown used to do the relocating themselves; that is why the
  * behaviour reads as new here but is not new to them.
+ *
+ * Keyboard and focus: the sheet is an `aria-modal` dialog, so on open it moves focus to
+ * its container (unless the opener already put focus inside it, or a combobox that
+ * `aria-controls` the sheet's content keeps it, as mn-select does), cycles Tab and
+ * Shift+Tab within itself, closes on Escape when {@link dismissible}, and returns focus
+ * to the previously focused element on close. Only the topmost open sheet reacts, and
+ * only while focus is inside it (or lost to `body`), so a dialog stacked above it keeps
+ * its keys. Inside an mn modal (`MN_IN_MODAL`) the modal shell owns Escape, initial focus
+ * and focus return; the sheet then only keeps Tab inside itself, which the shell's own
+ * trap cannot do because the sheet is relocated out of the shell's host.
+ *
+ * The drag gesture listens for `pointermove`/`pointerup`/`pointercancel` only while a
+ * drag is live and writes the transform straight to the DOM, so a hovering mouse or a
+ * moving finger never runs change detection.
  */
 @Component({
   selector: 'mn-bottom-sheet',
@@ -48,6 +75,9 @@ import { MN_IN_BOTTOM_SHEET } from 'mn-angular-lib/core';
   providers: [{ provide: MN_IN_BOTTOM_SHEET, useValue: true }],
 })
 export class MnBottomSheet implements OnInit, OnDestroy {
+  /** Every sheet currently open, oldest first; the last one is the topmost and the only
+   *  one that answers Escape and Tab. */
+  private static readonly openSheets: MnBottomSheet[] = [];
   /** Tailwind's `sm` breakpoint — at or below this the swipe gesture is armed.
    *  Kept in step with the same constant in the modal shell and multi-select. */
   private static readonly SHEET_MAX_WIDTH = 639.98;
@@ -94,6 +124,12 @@ export class MnBottomSheet implements OnInit, OnDestroy {
    */
   @Input() dismissGuard?: () => boolean | Promise<boolean>;
   /**
+   * Whether the sheet moves focus into itself on open and hands it back to the previously
+   * focused element on close (default: true). Ignored inside an mn modal, whose shell
+   * manages focus itself. The Tab trap and Escape are unaffected.
+   */
+  @Input() autoFocus = true;
+  /**
    * Emitted once the user has dismissed the sheet — after the slide-down exit has
    * finished, so the host can remove the sheet from the DOM without cutting the
    * animation short. The host decides what dismissal means (close, run a guard, …).
@@ -105,15 +141,25 @@ export class MnBottomSheet implements OnInit, OnDestroy {
   isDraggingSheet = false;
   /** True once a dismissal has committed — the sheet glides off-screen via its transition. */
   isDismissing = false;
+  /** Used to mark the view after a dismissal or a rejected guard. */
   private readonly cdr = inject(ChangeDetectorRef);
+  /** The host element, relocated to `document.body` on init. */
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** Writes the drag transform and classes straight to the DOM, outside change detection. */
+  private readonly renderer = inject(Renderer2);
+  /** True when an mn modal hosts this sheet; its shell then owns Escape and focus. */
+  private readonly hostedByModal = inject(MN_IN_MODAL);
   /** The sheet container element, used to measure its height and drive the exit. */
   private readonly containerRef = viewChild<ElementRef<HTMLElement>>('container');
+  /** The drag grabber, which carries the move/up listeners while a drag is live. */
+  private readonly grabberRef = viewChild<ElementRef<HTMLElement>>('grabber');
+  /** Pointer Y where the current drag started. */
   private dragStartY = 0;
 
   /** The two most recent (y, timestamp) pointer samples, for estimating flick velocity.
    *  `t` uses the event timestamp (monotonic), so no wall-clock is read. */
   private lastSample: { y: number; t: number } | null = null;
+  /** The sample before {@link lastSample}. */
   private prevSample: { y: number; t: number } | null = null;
 
   /** In-flight exit animation, so a swipe-dismiss and a follow-up programmatic
@@ -126,13 +172,43 @@ export class MnBottomSheet implements OnInit, OnDestroy {
   /** Blocks scroll gestures aimed at anything behind the sheet, while it is open. */
   private scrollGuard: ((event: Event) => void) | null = null;
 
-  /** Moves the host out to `document.body` and stops the page behind scrolling. */
+  /** The element that had focus when the sheet opened, handed focus back on close. */
+  private previousFocus: HTMLElement | null = null;
+
+  /** True once the sheet moved focus into itself, so it only restores what it took. */
+  private movedFocus = false;
+
+  /** The element the drag listeners are attached to while a drag is live. */
+  private dragTarget: HTMLElement | null = null;
+
+  /** Native `pointermove` listener, attached only while a drag is live. */
+  private readonly dragMoveListener = (event: PointerEvent): void => this.onSheetPointerMove(event);
+
+  /** Native `pointerup`/`pointercancel` listener, attached only while a drag is live. */
+  private readonly dragEndListener = (): void => this.onSheetPointerUp();
+
+  /** Native document `keydown` listener for Escape and the Tab trap. Not an Angular
+   *  listener, so a keystroke that is not ours never runs change detection. */
+  private readonly keydownListener = (event: KeyboardEvent): void => this.onDocumentKeydown(event);
+
+  /** Schedules the initial focus move for after the first render, once the opener has
+   *  had its chance to place focus itself. */
+  constructor() {
+    afterNextRender(() => this.focusOnOpen());
+  }
+
+  /** Moves the host out to `document.body`, stops the page behind scrolling and starts
+   *  listening for Escape and Tab. */
   ngOnInit(): void {
     if (typeof document === 'undefined') return;
+    const active = document.activeElement;
+    this.previousFocus = active instanceof HTMLElement && active !== document.body ? active : null;
     const host = this.el.nativeElement;
     document.body.appendChild(host);
     this.portalledHost = host;
     this.lockScroll();
+    MnBottomSheet.openSheets.push(this);
+    document.addEventListener('keydown', this.keydownListener);
   }
 
   /**
@@ -147,9 +223,8 @@ export class MnBottomSheet implements OnInit, OnDestroy {
    * Gestures that begin inside the sheet are let through so its own content still
    * scrolls; `overscroll-behavior: contain` keeps those from chaining out at the ends.
    *
-   * Pointer input only. Page Down and the arrows still reach the page behind when focus
-   * is left there — closing that needs either a key filter or moving focus into the
-   * sheet, and neither belongs in this change.
+   * Pointer input only. Keys are covered by moving focus into the sheet on open (see
+   * {@link focusOnOpen}), so Page Down and the arrows land on the sheet's own content.
    */
   private lockScroll(): void {
     const guard = (event: Event): void => {
@@ -175,7 +250,7 @@ export class MnBottomSheet implements OnInit, OnDestroy {
   }
 
   /**
-   * Detaches the relocated host.
+   * Detaches the relocated host, drops the key and drag listeners and returns focus.
    *
    * Angular tears a view down by removing the nodes it created from their parent; a
    * host we moved to `body` is no longer among the parent's children, so without
@@ -183,10 +258,18 @@ export class MnBottomSheet implements OnInit, OnDestroy {
    */
   ngOnDestroy(): void {
     this.unlockScroll();
+    this.detachDragListeners();
+    const index = MnBottomSheet.openSheets.indexOf(this);
+    if (index >= 0) MnBottomSheet.openSheets.splice(index, 1);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('keydown', this.keydownListener);
+      this.restoreFocus();
+    }
     this.portalledHost?.remove();
     this.portalledHost = null;
   }
 
+  /** Host classes: the base hook plus the dismissing and keyboard-grow states. */
   @HostBinding('class') get hostClasses(): string {
     return (
       `mn-bottom-sheet${this.isDismissing ? ' is-dismissing' : ''}` +
@@ -199,6 +282,17 @@ export class MnBottomSheet implements OnInit, OnDestroy {
     return typeof window === 'undefined' || window.innerWidth <= MnBottomSheet.SHEET_MAX_WIDTH;
   }
 
+  /** Whether this is the most recently opened sheet still open. */
+  private get isTopmost(): boolean {
+    const open = MnBottomSheet.openSheets;
+    return open[open.length - 1] === this;
+  }
+
+  /**
+   * Arms a drag from the grabber and only now starts listening for moves and the release,
+   * so pointer movement without a drag costs nothing.
+   * @param event The pointerdown on the grabber.
+   */
   onSheetPointerDown(event: PointerEvent): void {
     if (!this.dismissible || !this.isNarrow) return;
     // Don't hijack drags that begin on an interactive control inside the sheet.
@@ -209,32 +303,189 @@ export class MnBottomSheet implements OnInit, OnDestroy {
     this.lastSample = { y: event.clientY, t: event.timeStamp };
     this.prevSample = this.lastSample;
     (event.target as HTMLElement).setPointerCapture(event.pointerId);
+    this.attachDragListeners();
+    this.applyDrag();
   }
 
+  /**
+   * Follows the finger during a drag, writing the offset straight to the container.
+   * @param event The pointermove while dragging.
+   */
   onSheetPointerMove(event: PointerEvent): void {
     if (!this.isDraggingSheet) return;
     // Only track downward movement.
     this.sheetDragY = Math.max(0, event.clientY - this.dragStartY);
     this.prevSample = this.lastSample;
     this.lastSample = { y: event.clientY, t: event.timeStamp };
+    this.applyDrag();
   }
 
+  /** Ends a drag: dismisses on a long drag or a flick, otherwise springs back. */
   onSheetPointerUp(): void {
     if (!this.isDraggingSheet) return;
     this.isDraggingSheet = false;
+    this.detachDragListeners();
 
     if (this.shouldDismiss()) {
       void this.attemptDismiss();
     } else {
       this.snapBack();
     }
+    this.applyDrag();
 
     this.lastSample = null;
     this.prevSample = null;
   }
 
+  /** Dismisses on a tap on the backdrop (when dismissible). */
   onBackdropClick(): void {
     void this.attemptDismiss();
+  }
+
+  /** Listens for the drag's moves and release on the grabber (which holds pointer capture). */
+  private attachDragListeners(): void {
+    const target = this.grabberRef()?.nativeElement;
+    if (!target || this.dragTarget) return;
+    target.addEventListener('pointermove', this.dragMoveListener);
+    target.addEventListener('pointerup', this.dragEndListener);
+    target.addEventListener('pointercancel', this.dragEndListener);
+    this.dragTarget = target;
+  }
+
+  /** Drops the drag listeners. Idempotent. */
+  private detachDragListeners(): void {
+    const target = this.dragTarget;
+    if (!target) return;
+    target.removeEventListener('pointermove', this.dragMoveListener);
+    target.removeEventListener('pointerup', this.dragEndListener);
+    target.removeEventListener('pointercancel', this.dragEndListener);
+    this.dragTarget = null;
+  }
+
+  /** Writes the drag offset and the dragging class to the container. */
+  private applyDrag(): void {
+    const container = this.containerRef()?.nativeElement;
+    if (!container) return;
+    if (this.sheetDragY) {
+      this.renderer.setStyle(container, 'transform', `translateY(${this.sheetDragY}px)`);
+    } else {
+      this.renderer.removeStyle(container, 'transform');
+    }
+    if (this.isDraggingSheet) {
+      this.renderer.addClass(container, 'sheet-dragging');
+    } else {
+      this.renderer.removeClass(container, 'sheet-dragging');
+    }
+  }
+
+  /**
+   * Moves focus into the sheet once it has rendered, unless an mn modal hosts it, the
+   * opener already put focus inside it, or the focused element is a combobox driving the
+   * sheet's content through `aria-controls` (mn-select keeps focus on its trigger and
+   * names the active option with `aria-activedescendant`).
+   */
+  private focusOnOpen(): void {
+    if (!this.autoFocus || this.hostedByModal || typeof document === 'undefined') return;
+    const container = this.containerRef()?.nativeElement;
+    if (!container || this.isDismissing) return;
+    const active = document.activeElement;
+    if (active && container.contains(active)) return;
+    if (active instanceof HTMLElement && this.controlsSheet(active, container)) return;
+    container.focus({ preventScroll: true });
+    this.movedFocus = true;
+  }
+
+  /**
+   * Whether an element outside the sheet drives content inside it via `aria-controls`.
+   * @param el The focused element.
+   * @param container The sheet container.
+   * @returns True when one of the ids it controls lives in the sheet.
+   */
+  private controlsSheet(el: HTMLElement, container: HTMLElement): boolean {
+    const ids = el.getAttribute('aria-controls')?.split(/\s+/).filter(Boolean) ?? [];
+    return ids.some((id) => {
+      const controlled = document.getElementById(id);
+      return !!controlled && container.contains(controlled);
+    });
+  }
+
+  /** Hands focus back to the element focused before the sheet opened, if the sheet took
+   *  it and focus has not since moved on elsewhere. */
+  private restoreFocus(): void {
+    if (!this.movedFocus) return;
+    this.movedFocus = false;
+    const previous = this.previousFocus;
+    this.previousFocus = null;
+    if (!previous || !previous.isConnected) return;
+    const active = document.activeElement;
+    const container = this.containerRef()?.nativeElement;
+    const focusIsOurs =
+      !active || active === document.body || (!!container && container.contains(active));
+    if (focusIsOurs) previous.focus({ preventScroll: true });
+  }
+
+  /**
+   * Escape and Tab for the topmost sheet, while focus is inside it or lost to `body`.
+   * Anything focused elsewhere (a dialog stacked above, a combobox trigger driving the
+   * sheet) keeps its own keys.
+   * @param event The keydown.
+   */
+  private onDocumentKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' && event.key !== 'Tab') return;
+    if (event.defaultPrevented || !this.isTopmost) return;
+    const container = this.containerRef()?.nativeElement;
+    if (!container) return;
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body;
+    if (!focusLost && !container.contains(active)) return;
+
+    if (event.key === 'Escape') {
+      this.onEscape(event, container);
+    } else {
+      this.trapTab(event, container, focusLost);
+    }
+  }
+
+  /**
+   * Dismisses through the same guard as a swipe, unless an mn modal hosts the sheet (its
+   * shell handles Escape), the sheet is not dismissible or already leaving, or an expanded
+   * control inside it (an open dropdown) is about to take the Escape.
+   * @param event The Escape keydown.
+   * @param container The sheet container.
+   */
+  private onEscape(event: KeyboardEvent, container: HTMLElement): void {
+    if (this.hostedByModal || !this.dismissible || this.isDismissing) return;
+    if (container.querySelector('[aria-expanded="true"]')) return;
+    event.preventDefault();
+    void this.attemptDismiss();
+  }
+
+  /**
+   * Keeps Tab and Shift+Tab cycling within the sheet.
+   * @param event The Tab keydown.
+   * @param container The sheet container.
+   * @param focusLost Whether focus had fallen back to `body`.
+   */
+  private trapTab(event: KeyboardEvent, container: HTMLElement, focusLost: boolean): void {
+    const focusable = Array.from(
+      container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+    ).filter((el) => el.getClientRects().length > 0);
+    if (focusable.length === 0) {
+      event.preventDefault();
+      container.focus({ preventScroll: true });
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    const onContainer = focusLost || active === container;
+    if (event.shiftKey && (onContainer || active === first)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (onContainer || active === last)) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   /**
@@ -287,6 +538,7 @@ export class MnBottomSheet implements OnInit, OnDestroy {
   /** Springs the sheet back to its resting position after a drag that didn't dismiss. */
   private snapBack(): void {
     this.sheetDragY = 0;
+    this.applyDrag();
   }
 
   /**
@@ -304,6 +556,10 @@ export class MnBottomSheet implements OnInit, OnDestroy {
     if (this.exitPromise) return this.exitPromise;
     this.isDismissing = true;
     this.sheetDragY = window.innerHeight;
+    // Applied directly as well: the host binding only refreshes when the parent view is
+    // checked, and a dismissal from a native listener (drag release, Escape) schedules none.
+    this.renderer.addClass(this.el.nativeElement, 'is-dismissing');
+    this.applyDrag();
     this.cdr.detectChanges();
     this.exitPromise = this.awaitExit();
     return this.exitPromise;
@@ -339,6 +595,7 @@ export class MnBottomSheet implements OnInit, OnDestroy {
     });
   }
 
+  /** Whether the user asked the OS for reduced motion. */
   private prefersReducedMotion(): boolean {
     return (
       typeof window !== 'undefined' &&

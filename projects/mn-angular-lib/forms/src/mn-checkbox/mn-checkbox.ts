@@ -23,6 +23,7 @@ import { MnConfigService } from 'mn-angular-lib/core';
 import { MN_INSTANCE_ID, MN_SECTION_PATH } from 'mn-angular-lib/core';
 import { MnLanguageService } from 'mn-angular-lib/core';
 import { skip } from 'rxjs';
+import { MnKeyedMemo } from '../shared/keyed-memo';
 
 export const MN_CHECKBOX_CONFIG = new InjectionToken<MnCheckboxUIConfig>('MN_CHECKBOX_CONFIG');
 
@@ -59,6 +60,9 @@ export class MnCheckbox implements OnInit, OnChanges {
 
   private onChange: (val: unknown) => void = () => {};
   private onTouched: () => void = () => {};
+
+  /** Remembers `errorMessages` while the errors and the message sources are unchanged. */
+  private readonly errorMessagesMemo = new MnKeyedMemo<string[]>();
 
   private readonly builtInErrorMessages: Record<string, MnCheckboxErrorMessageData> = {
     required: 'This field is required',
@@ -194,9 +198,19 @@ export class MnCheckbox implements OnInit, OnChanges {
   }
 
   get errorMessages(): string[] {
-    const errors = this.control?.errors;
-    if (!errors) return [];
-    return Object.keys(errors).map((key) => this.resolveErrorMessageForKey(key, errors));
+    // Memoised: the same array comes back while the control's errors and every message source
+    // are unchanged, so the template's `@for` has nothing to redo on an unrelated check.
+    const errors = this.control?.errors ?? null;
+    return this.errorMessagesMemo.get(
+      [
+        errors,
+        this.props.errorMessages,
+        this.props.useBuiltInErrorMessages,
+        this.props.defaultErrorMessage,
+        this.uiConfig,
+      ],
+      () => (errors ? Object.keys(errors).map((key) => this.resolveErrorMessageForKey(key, errors)) : []),
+    );
   }
 
   get errorMessage(): string | null {

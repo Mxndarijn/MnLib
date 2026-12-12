@@ -109,12 +109,12 @@ export abstract class MnSelectableCollectionBase<
   selectionLabelFor(row: T): string {
     const custom = this.dataSource.selectionLabel;
     if (custom) return custom(row);
-    return this.defaultSelectionLabel(row) ?? this.dataSource.getID(row);
+    return this.defaultSelectionLabel(row) ?? this.rowId(row);
   }
 
   /** Removes one row from the selection, from its tag in the summary. */
   removeSelection(row: T): void {
-    const id = this.dataSource.getID(row);
+    const id = this.rowId(row);
     if (!this.selectedIds.delete(id)) return;
     this.selectedRowsById.delete(id);
     this.emitSelection();
@@ -130,7 +130,7 @@ export abstract class MnSelectableCollectionBase<
   }
 
   isSelected(item: T): boolean {
-    return this.selectedIds.has(this.dataSource.getID(item));
+    return this.selectedIds.has(this.rowId(item));
   }
 
   /** Clears the whole selection, from the summary's clear-all action. */
@@ -143,7 +143,7 @@ export abstract class MnSelectableCollectionBase<
   }
 
   toggle(item: T): void {
-    const id = this.dataSource.getID(item);
+    const id = this.rowId(item);
     const mode = this.dataSource.selectionMode ?? 'none';
 
     if (mode === 'single') {
@@ -170,7 +170,7 @@ export abstract class MnSelectableCollectionBase<
       this.selectedRowsById.clear();
     } else {
       this.filteredItems.forEach(item => {
-        const id = this.dataSource.getID(item);
+        const id = this.rowId(item);
         this.selectedIds.add(id);
         this.selectedRowsById.set(id, item);
       });
@@ -197,7 +197,7 @@ export abstract class MnSelectableCollectionBase<
       this.selectedIds.add(id);
     }
     for (const row of this.dataSource.initialSelectedRows ?? []) {
-      this.selectedRowsById.set(this.dataSource.getID(row), row);
+      this.selectedRowsById.set(this.rowId(row), row);
     }
     this.captureSelectedRows();
 
@@ -227,14 +227,14 @@ export abstract class MnSelectableCollectionBase<
     // A real user interaction supersedes any deferred initial announcement.
     this.pendingInitialEmit = false;
     const rows = this.resolveSelectedRows();
-    this.dataSource.selectedRows?.next(rows);
+    this.dataSource.selectedRows?.set(rows);
     this.selectionChange.emit(rows);
   }
 
   /** Records the row object for every loaded row that is currently selected. */
   private captureSelectedRows(): void {
-    for (const row of this.dataSource.dataRows.value ?? []) {
-      const id = this.dataSource.getID(row);
+    for (const row of this.sourceRows) {
+      const id = this.rowId(row);
       if (this.selectedIds.has(id)) this.selectedRowsById.set(id, row);
     }
   }
@@ -243,7 +243,7 @@ export abstract class MnSelectableCollectionBase<
    * Every selected row that has been seen, including those no longer on the
    * current page. Consumers of {@link selectionChange} and
    * {@link MnSelectableCollectionDataSource.selectedRows} need the full
-   * selection; filtering only {@link MnSelectableCollectionDataSource.dataRows}
+   * selection; filtering only {@link MnSelectableCollectionDataSource.rows}
    * silently drops off-page picks (F160).
    */
   private resolveSelectedRows(): T[] {

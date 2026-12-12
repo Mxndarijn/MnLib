@@ -52,7 +52,7 @@ import { MnFileInput } from 'mn-angular-lib/forms';
 import { MnSelect, MnSelectOption, MnSelectProps } from 'mn-angular-lib/forms';
 import { MnCustomFieldHostDirective } from './mn-custom-field-host.directive';
 import { MnLanguageService } from 'mn-angular-lib/core';
-import { MnTable, TableDataSource } from 'mn-angular-lib/collection';
+import { mnDefaultRowId, MnTable, TableDataSource } from 'mn-angular-lib/collection';
 import { MnCustomBodyHostComponent } from '../mn-custom-body-host/mn-custom-body-host.component';
 import { LucideDynamicIcon, LucideIconData } from '@lucide/angular';
 import { MN_MODAL_ACTION_ICONS, MODAL_ACTION_ICON_SIZE } from 'mn-angular-lib/modal-core';
@@ -638,7 +638,8 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
   /** Convert SelectOption[] to MnSelectOption[] for mn-lib-select */
   getSelectOptions(field: FormFieldConfig<TModel>): MnSelectOption[] {
     return this.getFieldOptions(field).map((o) => ({
-      label: o.label,
+      // Loaded options (a field `dataSource`) were not there when the modal resolved its keys.
+      label: o.label ?? (o.labelKey ? this.languageService.t(o.labelKey) : ''),
       value: o.value,
       disabled: o.state === 'disabled',
     }));
@@ -730,7 +731,7 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
   onTableSelectionChange(field: FormFieldConfig<TModel>, selectedRows: unknown[]): void {
     if (field.kind === FieldKind.SINGLE_SELECT_TABLE) {
       const tableField = field as SingleSelectTableFieldConfig<TModel>;
-      const getVal = tableField.getRowValue || tableField.tableDataSource.getID;
+      const getVal = tableField.getRowValue ?? tableField.tableDataSource.getID ?? mnDefaultRowId;
       const value = selectedRows.length > 0 ? getVal(selectedRows[0]) : null;
       const control = this.form.get(field.key as string);
       if (control) {
@@ -739,7 +740,7 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
       }
     } else {
       const tableField = field as MultiSelectTableFieldConfig<TModel>;
-      const getVal = tableField.getRowValue || tableField.tableDataSource.getID;
+      const getVal = tableField.getRowValue ?? tableField.tableDataSource.getID ?? mnDefaultRowId;
       const values = selectedRows.map((row) => getVal(row));
       const control = this.form.get(field.key as string);
       if (control) {
@@ -843,6 +844,16 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
       // required-state and cross-field errors that the template reads.
       this.cdr.markForCheck();
     });
+
+    // An async validator settles after the value changed (PENDING -> VALID / INVALID) with no
+    // value change of its own: without this, the submit button (and a hybrid confirmation's
+    // confirm button, which follows formStatusChange) would keep the state it had while pending.
+    this.valueChangesSubscription.add(
+      this.form.statusChanges.subscribe((status) => {
+        this.formStatusChange.emit(status);
+        this.cdr.markForCheck();
+      }),
+    );
   }
 
   private previousFormValue: Partial<TModel> = {};
@@ -901,7 +912,9 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
     // Run cross-field validators before submit
     this.runFormValidators();
 
-    if (this.form.invalid || this.isSubmitting || this.hasFormErrors) {
+    // A pending form has not been checked yet (an async validator is still running): submitting
+    // it would hand onComplete a value that may yet turn out invalid.
+    if (this.form.invalid || this.form.pending || this.isSubmitting || this.hasFormErrors) {
       this.form.markAllAsTouched();
       return;
     }

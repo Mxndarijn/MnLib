@@ -81,9 +81,10 @@ const EMPTY_DOCUMENT = '<p><br></p>';
  * where no editor is mounted.
  *
  * Quill itself is pulled in with a dynamic `import()` when the editor mounts.
- * This component sits in the library's single entry point, which apps import
- * eagerly, so a static import would put the whole editor engine in every app's
- * initial bundle — including the pages that never open one.
+ * This component has its own secondary entry point (`mn-angular-lib/rich-text-editor`),
+ * so it only lands in the chunk of a page that uses it; the dynamic import keeps
+ * Quill out of even that chunk until an editor actually mounts, and out of the
+ * startup bundle of an app whose eagerly loaded code renders the editor.
  *
  * Zoneless notes: nothing here relies on an implicit change-detection tick. The
  * editor is created inside {@link afterNextRender} (the host element only exists

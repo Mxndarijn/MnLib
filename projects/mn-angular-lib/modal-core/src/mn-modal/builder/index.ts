@@ -5,3 +5,4 @@ export { FormModalBuilder } from './form-modal.builder';
 export { ConfirmationModalBuilder } from './confirmation-modal.builder';
 export { CustomModalBuilder } from './custom-modal.builder';
 export { ModalBuilder } from './modal.builder';
+export { mnField, enumOptions } from './field.helpers';

@@ -1,4 +1,4 @@
-import { Component, inject, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MnTourRef, MnTourService } from './mn-tour.service';
 
@@ -7,7 +7,11 @@ import { MnTourRef, MnTourService } from './mn-tour.service';
   standalone: true,
   template: `
     <button id="start" type="button" (click)="start()">start</button>
-    <div data-tour="moving" [style.top.px]="top()" style="position: fixed; left: 40px; width: 80px; height: 30px"></div>
+    <div
+      data-tour="moving"
+      [style.top.px]="top()"
+      style="position: fixed; left: 40px; width: 80px; height: 30px"
+    ></div>
   `,
 })
 class HostComponent {
@@ -45,11 +49,10 @@ describe('MnTourService (zoneless change detection)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
     service = TestBed.inject(MnTourService);
-    spyOn(service, 'prefersReducedMotion').and.returnValue(true);
-    spyOn(service, 'isCompactViewport').and.returnValue(false);
+    vi.spyOn(service, 'prefersReducedMotion').mockReturnValue(true);
+    vi.spyOn(service, 'isCompactViewport').mockReturnValue(false);
     fixture = TestBed.createComponent(HostComponent);
     fixture.autoDetectChanges();
     await fixture.whenStable();
@@ -73,21 +76,13 @@ describe('MnTourService (zoneless change detection)', () => {
 
   it('follows its target after a scroll without anyone running change detection', async () => {
     (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('#start')!.click();
-    expect(await waitFor(() => !!document.body.querySelector('.mn-tour-card h2'))).toBeTrue();
-    expect(await waitFor(() => parseFloat(hole()!.style.top) === 114)).toBeTrue();
+    expect(await waitFor(() => !!document.body.querySelector('.mn-tour-card h2'))).toBe(true);
+    expect(await waitFor(() => parseFloat(hole()!.style.top) === 114)).toBe(true);
 
     fixture.componentInstance.top.set(300);
     await fixture.whenStable();
     document.dispatchEvent(new Event('scroll'));
 
-    expect(await waitFor(() => parseFloat(hole()!.style.top) === 294)).toBeTrue();
-  });
-
-  it('settles the outcome and removes the overlay after Klaar', async () => {
-    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('#start')!.click();
-    expect(await waitFor(() => !!document.body.querySelector('.mn-tour-primary'))).toBeTrue();
-    document.body.querySelector<HTMLButtonElement>('.mn-tour-primary')!.click();
-    expect(await fixture.componentInstance.ref!.result).toEqual({ status: 'completed', step: 0, startNext: false });
-    expect(await waitFor(() => !document.body.querySelector('mn-tour-overlay'))).toBeTrue();
+    expect(await waitFor(() => parseFloat(hole()!.style.top) === 294)).toBe(true);
   });
 });

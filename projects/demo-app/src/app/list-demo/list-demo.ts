@@ -1,5 +1,4 @@
-import { Component, OnInit, TemplateRef, viewChild } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { Component, OnInit, TemplateRef, viewChild, signal, WritableSignal } from '@angular/core';
 import { ListDataSource, MnButton, MnCollectionState, MnList, MnSkeleton } from 'mn-angular-lib';
 import { DemoPageComponent } from '../shared/demo-page.component';
 import { DemoExampleComponent } from '../shared/demo-example.component';
@@ -227,39 +226,39 @@ export class ListDemo implements OnInit {
 
   ngOnInit(): void {
     this.basicDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       itemTemplate: this.basicItemTpl(),
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       appearance: { hover: true, dividers: true },
     };
 
     this.selectionDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       itemTemplate: this.selectionItemTpl(),
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
       selectionMode: 'multi',
-      selectedRows: new BehaviorSubject<User[]>([]),
+      selectedRows: signal<User[]>([]),
       appearance: { hover: true, dividers: true },
     };
 
     this.searchDataSource = {
-      dataRows: new BehaviorSubject<User[]>([]),
+      rows: signal<User[]>([]),
       getID: (row) => row.id,
       itemTemplate: this.searchItemTpl(),
       emptyMessage: 'No users match your search.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: true,
       searchPlaceholder: 'Search users...',
       paginationMode: 'load-more',
-      totalItems: ALL_USERS.length,
+      totalItems: signal<number | undefined>(ALL_USERS.length),
       onLoadMore: () => this.fetchLoadMoreBatch(false),
       onServerSearch: (term) => {
         this.loadMoreSearch = term;
@@ -270,17 +269,17 @@ export class ListDemo implements OnInit {
     };
 
     this.paginatedDataSource = {
-      dataRows: new BehaviorSubject<User[]>([]),
+      rows: signal<User[]>([]),
       getID: (row) => row.id,
       itemTemplate: this.paginatedItemTpl(),
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: true,
       searchPlaceholder: 'Search paginated users...',
       paginationMode: 'paginated',
       pageSize: 5,
       pageSizeOptions: [5, 10, 15],
-      totalItems: ALL_USERS.length,
+      totalItems: signal<number | undefined>(ALL_USERS.length),
       onPageChange: (page) => {
         this.paginatedPage = page;
         this.fetchPaginatedPage();
@@ -299,11 +298,11 @@ export class ListDemo implements OnInit {
     };
 
     this.clientPaginatedDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...ALL_USERS]),
+      rows: signal<User[]>([...ALL_USERS]),
       getID: (row) => row.id,
       itemTemplate: this.clientPaginatedItemTpl(),
       emptyMessage: 'No users found.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: true,
       searchPlaceholder: 'Search client-side...',
       isInSearch: (row, term) =>
@@ -315,21 +314,21 @@ export class ListDemo implements OnInit {
     };
 
     this.emptyDataSource = {
-      dataRows: new BehaviorSubject<User[]>([]),
+      rows: signal<User[]>([]),
       getID: (row) => row.id,
       itemTemplate: this.basicItemTpl(),
       emptyMessage: 'No data available. Try adding some users.',
-      state: MnCollectionState.RETRIEVED,
+      state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       paginationMode: 'none',
     };
 
     this.defaultSkeletonDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       itemTemplate: this.basicItemTpl(),
       emptyMessage: 'No users found.',
-      state: MnCollectionState.LOADING,
+      state: signal(MnCollectionState.LOADING),
       skeletonRowCount: 4,
       canSearch: false,
       paginationMode: 'none',
@@ -337,11 +336,11 @@ export class ListDemo implements OnInit {
     };
 
     this.linesSkeletonDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       itemTemplate: this.basicItemTpl(),
       emptyMessage: 'No users found.',
-      state: MnCollectionState.LOADING,
+      state: signal(MnCollectionState.LOADING),
       skeletonRowCount: 4,
       // Three stacked lines instead of the default two.
       skeleton: {
@@ -357,11 +356,11 @@ export class ListDemo implements OnInit {
     };
 
     this.templateSkeletonDataSource = {
-      dataRows: new BehaviorSubject<User[]>([...SAMPLE_USERS]),
+      rows: signal<User[]>([...SAMPLE_USERS]),
       getID: (row) => row.id,
       itemTemplate: this.basicItemTpl(),
       emptyMessage: 'No users found.',
-      state: MnCollectionState.LOADING,
+      state: signal(MnCollectionState.LOADING),
       skeletonRowCount: 4,
       // Fully custom placeholder: an avatar circle beside two text lines.
       skeleton: this.listSkeletonTpl(),
@@ -376,20 +375,11 @@ export class ListDemo implements OnInit {
   }
 
   toggleSkeletonLoading(): void {
-    const loading = this.defaultSkeletonDataSource.state !== MnCollectionState.LOADING;
-    // mn-list is OnPush: replace each dataSource reference so the new state is detected.
-    this.defaultSkeletonDataSource = {
-      ...this.defaultSkeletonDataSource,
-      state: loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED,
-    };
-    this.linesSkeletonDataSource = {
-      ...this.linesSkeletonDataSource,
-      state: loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED,
-    };
-    this.templateSkeletonDataSource = {
-      ...this.templateSkeletonDataSource,
-      state: loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED,
-    };
+    const loading = this.defaultSkeletonDataSource.state?.() !== MnCollectionState.LOADING;
+    // The state is a signal: setting it repaints the collection.
+    (this.defaultSkeletonDataSource.state as WritableSignal<MnCollectionState>).set(loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED);
+    (this.linesSkeletonDataSource.state as WritableSignal<MnCollectionState>).set(loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED);
+    (this.templateSkeletonDataSource.state as WritableSignal<MnCollectionState>).set(loading ? MnCollectionState.LOADING : MnCollectionState.RETRIEVED);
   }
 
   onSelectionChange(selected: User[]): void {
@@ -414,22 +404,22 @@ export class ListDemo implements OnInit {
     const filtered = this.getFilteredUsers(this.paginatedSearch);
     const start = (this.paginatedPage - 1) * this.paginatedSize;
     const page = filtered.slice(start, start + this.paginatedSize);
-    this.paginatedDataSource.totalItems = filtered.length;
-    this.paginatedDataSource.dataRows.next(page);
+    (this.paginatedDataSource.totalItems as WritableSignal<number | undefined>).set(filtered.length);
+    (this.paginatedDataSource.rows as WritableSignal<User[]>).set(page);
   }
 
   private fetchLoadMoreBatch(reset: boolean): void {
     const filtered = this.getFilteredUsers(this.loadMoreSearch);
     if (reset) {
       const batch = filtered.slice(0, this.loadMoreLoaded);
-      this.searchDataSource.totalItems = filtered.length;
-      this.searchDataSource.dataRows.next(batch);
+      (this.searchDataSource.totalItems as WritableSignal<number | undefined>).set(filtered.length);
+      (this.searchDataSource.rows as WritableSignal<User[]>).set(batch);
     } else {
       const nextBatch = filtered.slice(this.loadMoreLoaded, this.loadMoreLoaded + 5);
       this.loadMoreLoaded += nextBatch.length;
-      const current = this.searchDataSource.dataRows.value;
-      this.searchDataSource.totalItems = filtered.length;
-      this.searchDataSource.dataRows.next([...current, ...nextBatch]);
+      const current = this.searchDataSource.rows();
+      (this.searchDataSource.totalItems as WritableSignal<number | undefined>).set(filtered.length);
+      (this.searchDataSource.rows as WritableSignal<User[]>).set([...current, ...nextBatch]);
     }
   }
 }
