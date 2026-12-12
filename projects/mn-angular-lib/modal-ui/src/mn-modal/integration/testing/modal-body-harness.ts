@@ -277,13 +277,15 @@ export async function renderForm<TModel, TResult>(
 }
 
 /**
- * Renders a wizard body for a config, as the modal shell feeds it. `history.go` is stubbed: a
- * destroyed wizard unwinds its entries with it, and a real traversal would land its popstate on
- * the next spec's wizard.
+ * Renders a wizard body for a config, as the modal shell feeds it. `history.go` and
+ * `history.back` are stubbed: a destroyed wizard unwinds its entries with `go`, the Back button
+ * pops one with `back`, and a real traversal's popstate can arrive after its spec ended and land
+ * on the next spec's wizard, which reads it as browser Back past its first entry and dismisses.
  * @param config The built wizard config.
  */
 export async function renderWizard(config: Readonly<WizardModalConfig>): Promise<WizardHarness> {
   vi.spyOn(history, 'go').mockReturnValue(undefined);
+  vi.spyOn(history, 'back').mockReturnValue(undefined);
   TestBed.configureTestingModule({ imports: [MnWizardBodyComponent, HttpClientTestingModule] });
   const fixture = TestBed.createComponent(MnWizardBodyComponent);
   const modalRef = createModalRef<WizardResult>();
