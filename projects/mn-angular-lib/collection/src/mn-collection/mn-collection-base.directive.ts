@@ -412,15 +412,17 @@ export abstract class MnCollectionBase<T, DS extends MnCollectionDataSource<T>>
     this.langSubscription?.unsubscribe();
   }
 
-  onSearch(searchString: string): void {
+  onSearch(searchString: string | null): void {
+    // The box is a text field, and a cleared text field emits null.
+    const term = searchString ?? '';
     this.currentPage = 1;
     if (this.isServerSearched) {
       // The box shows the term at once; the server hears it once typing pauses.
-      this.searchValue = searchString;
-      this.serverSearchSubject.next(searchString ?? '');
+      this.searchValue = term;
+      this.serverSearchSubject.next(term);
       this.cdr.markForCheck();
     } else {
-      this.searchSubject.next(searchString);
+      this.searchSubject.next(term);
     }
   }
 

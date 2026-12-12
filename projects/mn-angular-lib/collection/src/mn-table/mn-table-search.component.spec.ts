@@ -152,4 +152,29 @@ describe('MnTable search auto-enable', () => {
       .map((row) => (row as HTMLElement).textContent?.trim());
     expect(shown).toEqual(['Row 10']);
   });
+
+  // The search box is a text field, and a cleared text field emits null: the no-match check
+  // read `.length` off it and threw in change detection.
+  it('clears a client search without throwing and shows every row again', async () => {
+    await render(makeDataSource(10, { empty: { titleKey: 'empty.title' } }));
+    const errors = vi.spyOn(console, 'error');
+
+    await type('nobody');
+    await type('');
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelectorAll('tbody tr').length).toBe(10);
+  });
+
+  it('hands a server search an empty term, not null, when the box is cleared', async () => {
+    const onServerSearch = vi.fn();
+    await render(makeDataSource(10, { onServerSearch, empty: { titleKey: 'empty.title' } }));
+    const errors = vi.spyOn(console, 'error');
+
+    await type('nobody');
+    await type('');
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(onServerSearch).toHaveBeenLastCalledWith('');
+  });
 });
