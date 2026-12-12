@@ -1,3 +1,4 @@
+import type { MockedObject } from 'vitest';
 import { DestroyRef, Renderer2, RendererFactory2 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
@@ -14,16 +15,16 @@ function renderer(): Renderer2 {
 }
 
 /** Spies for every handler, so a spec can assert which listener fired. */
-function handlerSpies(): jasmine.SpyObj<MnOverlayListenerHandlers> {
-  return jasmine.createSpyObj<MnOverlayListenerHandlers>('handlers', [
-    'click',
-    'escape',
-    'scrollOrResize',
-  ]);
+function handlerSpies(): MockedObject<MnOverlayListenerHandlers> {
+  return {
+    click: vi.fn().mockName('handlers.click'),
+    escape: vi.fn().mockName('handlers.escape'),
+    scrollOrResize: vi.fn().mockName('handlers.scrollOrResize'),
+  };
 }
 
 describe('MnOverlayListeners', () => {
-  let handlers: jasmine.SpyObj<MnOverlayListenerHandlers>;
+  let handlers: MockedObject<MnOverlayListenerHandlers>;
   let listeners: MnOverlayListeners;
 
   beforeEach(() => {
@@ -39,7 +40,7 @@ describe('MnOverlayListeners', () => {
     window.dispatchEvent(new Event('scroll'));
     window.dispatchEvent(new Event('resize'));
 
-    expect(listeners.attached).toBeFalse();
+    expect(listeners.attached).toBe(false);
     expect(handlers.click).not.toHaveBeenCalled();
     expect(handlers.escape).not.toHaveBeenCalled();
     expect(handlers.scrollOrResize).not.toHaveBeenCalled();
@@ -85,7 +86,7 @@ describe('MnOverlayListeners', () => {
     document.body.click();
     window.dispatchEvent(new Event('resize'));
 
-    expect(listeners.attached).toBeFalse();
+    expect(listeners.attached).toBe(false);
     expect(handlers.click).not.toHaveBeenCalled();
     expect(handlers.scrollOrResize).not.toHaveBeenCalled();
   });
@@ -104,7 +105,7 @@ describe('MnOverlayListeners', () => {
     destroy();
     document.body.click();
 
-    expect(owned.attached).toBeFalse();
+    expect(owned.attached).toBe(false);
     expect(handlers.click).not.toHaveBeenCalled();
   });
 });

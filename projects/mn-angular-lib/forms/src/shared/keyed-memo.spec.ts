@@ -4,7 +4,10 @@ describe('MnKeyedMemo', () => {
   it('returns the cached value while every key is unchanged', () => {
     const memo = new MnKeyedMemo<string[]>();
     const errors = { required: true };
-    const compute = jasmine.createSpy('compute').and.callFake(() => ['a']);
+    const compute = vi
+      .fn()
+      .mockName('compute')
+      .mockImplementation(() => ['a']);
 
     const first = memo.get([errors, 'x'], compute);
     const second = memo.get([errors, 'x'], compute);

@@ -1,7 +1,15 @@
-import { MnCollectionState, MnCollectionStore, MnPagedCollection, MnPagedQuery } from 'mn-angular-lib';
+import {
+  MnCollectionState,
+  MnCollectionStore,
+  MnPagedCollection,
+  MnPagedQuery,
+} from 'mn-angular-lib';
 
 /** A promise with its resolver exposed, to finish loads in any order. */
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+} {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => (resolve = r));
   return { promise, resolve };
@@ -43,16 +51,19 @@ describe('MnCollectionStore', () => {
     fast.resolve(['new']);
     await second;
     slow.resolve(['old']);
-    expect(await first).toBeFalse();
+    expect(await first).toBe(false);
     expect(store.rows()).toEqual(['new']);
   });
 
   it('turns ERROR when the first load fails, and reports the error', async () => {
     const store = new MnCollectionStore<number>();
     const errors: unknown[] = [];
-    await store.load(async () => {
-      throw new Error('offline');
-    }, (e) => errors.push(e));
+    await store.load(
+      async () => {
+        throw new Error('offline');
+      },
+      (e) => errors.push(e),
+    );
     expect(store.state()).toBe(MnCollectionState.ERROR);
     expect(store.rows()).toEqual([]);
     expect(errors.length).toBe(1);
@@ -61,9 +72,14 @@ describe('MnCollectionStore', () => {
   it('keeps the rows on screen when a refresh fails, and still reports the error', async () => {
     const store = new MnCollectionStore<number>([1]);
     const errors: unknown[] = [];
-    expect(await store.load(async () => {
-      throw new Error('offline');
-    }, (e) => errors.push(e))).toBeFalse();
+    expect(
+      await store.load(
+        async () => {
+          throw new Error('offline');
+        },
+        (e) => errors.push(e),
+      ),
+    ).toBe(false);
     expect(store.state()).toBe(MnCollectionState.RETRIEVED);
     expect(store.rows()).toEqual([1]);
     expect(errors.length).toBe(1);
@@ -91,10 +107,10 @@ describe('MnCollectionStore', () => {
       signals.push(signal);
       return pending.promise;
     });
-    expect(signals[0].aborted).toBeTrue();
-    expect(signals[1].aborted).toBeFalse();
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
     store.set([7]);
-    expect(signals[1].aborted).toBeTrue();
+    expect(signals[1].aborted).toBe(true);
   });
 });
 
@@ -102,7 +118,10 @@ describe('MnPagedCollection', () => {
   /**
    * @returns A paged collection whose loader records every query.
    */
-  function make(): { paged: MnPagedCollection<number>; queries: MnPagedQuery[] } {
+  function make(): {
+    paged: MnPagedCollection<number>;
+    queries: MnPagedQuery[];
+  } {
     const queries: MnPagedQuery[] = [];
     const paged = new MnPagedCollection<number>({
       pageSize: 25,
@@ -141,7 +160,7 @@ describe('MnPagedCollection', () => {
     expect(queries.at(-1)?.page).toBe(1);
     expect(queries.at(-1)?.filters.length).toBe(1);
     paged.source.onPageSizeChange(50);
-    expect(queries.at(-1)).toEqual(jasmine.objectContaining({ page: 1, pageSize: 50 }));
+    expect(queries.at(-1)).toEqual(expect.objectContaining({ page: 1, pageSize: 50 }));
   });
 
   it('hands the loader an abort signal that a newer page aborts', () => {

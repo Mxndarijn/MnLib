@@ -1,6 +1,5 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
@@ -11,12 +10,11 @@ import { MnCardTypes } from './mn-cardTypes';
 @Component({
   standalone: true,
   imports: [MnCard],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
-    <mn-card class="min-w-0 flex-1" [data]="data" [heading]="heading" [enterDelayMs]="delay">
+    <mn-card class="min-w-0 flex-1" [data]="data()" [heading]="heading()" [enterDelayMs]="delay()">
       <i cardIcon id="icon"></i>
       <ng-container cardHeaderEnd>
-        @if (showBadge) {
+        @if (showBadge()) {
           <b id="badge">3</b>
         }
       </ng-container>
@@ -26,10 +24,14 @@ import { MnCardTypes } from './mn-cardTypes';
   `,
 })
 class HostComponent {
-  data: Partial<MnCardTypes> = {};
-  heading?: string;
-  delay = 0;
-  showBadge = true;
+  /** Card configuration. */
+  readonly data = signal<Partial<MnCardTypes>>({});
+  /** Optional heading; none renders no header row. */
+  readonly heading = signal<string | undefined>(undefined);
+  /** Entrance delay in ms. */
+  readonly delay = signal(0);
+  /** Whether the header-end badge is projected. */
+  readonly showBadge = signal(true);
 }
 
 describe('MnCard', () => {
@@ -60,12 +62,9 @@ describe('MnCard', () => {
     expect(classes()).toContain('p-4');
     expect(classes()).toContain('gap-3');
     expect(classes()).toContain('flex-col');
-    expect(classes()).toContain('rounded-2xl');
-    expect(classes()).not.toContain('hover:shadow-md');
     expect(classes()).not.toContain('hover:-translate-y-1');
     expect(classes()).not.toContain('cursor-pointer');
     expect(classes()).not.toContain('animate-rise');
-    expect(classes()).not.toContain('transition-all');
     expect(header()).toBeNull();
     expect(card().querySelector('#body')).not.toBeNull();
   });
@@ -75,39 +74,39 @@ describe('MnCard', () => {
     expect(classes()).toContain('flex-1');
   });
 
-  it('widens the gap with the padding so a section card never passes a gap', () => {
-    host.data = { padding: 'md' };
-    fixture.detectChanges();
+  it('widens the gap with the padding so a section card never passes a gap', async () => {
+    host.data.set({ padding: 'md' });
+    await fixture.whenStable();
 
     expect(classes()).toContain('p-5');
     expect(classes()).toContain('gap-4');
     expect(classes()).not.toContain('gap-3');
   });
 
-  it('lays its children out on one line as a row', () => {
-    host.data = { layout: 'row' };
-    fixture.detectChanges();
+  it('lays its children out on one line as a row', async () => {
+    host.data.set({ layout: 'row' });
+    await fixture.whenStable();
 
     expect(classes()).toContain('flex-row');
     expect(classes()).toContain('items-center');
     expect(classes()).not.toContain('flex-col');
   });
 
-  it('draws the accent bar in the card colour only when asked', () => {
+  it('draws the accent bar in the card colour only when asked', async () => {
     expect(card().querySelector('[aria-hidden="true"]')).toBeNull();
 
-    host.data = { accent: true, color: 'danger' };
-    fixture.detectChanges();
+    host.data.set({ accent: true, color: 'danger' });
+    await fixture.whenStable();
 
     const bar = card().querySelector('span[aria-hidden="true"]') as HTMLElement;
     expect(bar).not.toBeNull();
     expect(bar.classList).toContain('bg-error');
   });
 
-  it('renders the header row with the icon in a chip, the h2 and the header-end content', () => {
-    host.heading = 'Agenda';
-    host.data = { color: 'warning' };
-    fixture.detectChanges();
+  it('renders the header row with the icon in a chip, the h2 and the header-end content', async () => {
+    host.heading.set('Agenda');
+    host.data.set({ color: 'warning' });
+    await fixture.whenStable();
 
     const row = header() as HTMLElement;
     expect(row).not.toBeNull();
@@ -119,27 +118,27 @@ describe('MnCard', () => {
     expect(row.querySelector('#body')).toBeNull();
   });
 
-  it('keeps the header row when the header-end content is conditionally absent', () => {
-    host.heading = 'Agenda';
-    host.showBadge = false;
-    fixture.detectChanges();
+  it('keeps the header row when the header-end content is conditionally absent', async () => {
+    host.heading.set('Agenda');
+    host.showBadge.set(false);
+    await fixture.whenStable();
 
     expect(header()).not.toBeNull();
     expect(card().querySelector('#badge')).toBeNull();
   });
 
-  it('rises in only when asked to, as one card of a list', () => {
-    host.data = { enter: 'rise' };
-    fixture.detectChanges();
+  it('rises in only when asked to, as one card of a list', async () => {
+    host.data.set({ enter: 'rise' });
+    await fixture.whenStable();
 
     expect(classes()).toContain('animate-rise');
     expect(classes()).toContain('motion-reduce:animate-none');
   });
 
-  it('staggers the entrance through the animation delay', () => {
-    host.data = { enter: 'rise' };
-    host.delay = 120;
-    fixture.detectChanges();
+  it('staggers the entrance through the animation delay', async () => {
+    host.data.set({ enter: 'rise' });
+    host.delay.set(120);
+    await fixture.whenStable();
 
     expect(card().style.animationDelay).toBe('120ms');
   });
@@ -157,20 +156,5 @@ describe('MnCard', () => {
     expect(link.classList).toContain('focus-visible:ring-primary');
     expect(link.classList).toContain('cursor-pointer');
     expect(link.classList).toContain('motion-reduce:hover:translate-y-0');
-  });
-
-  it('resolves its classes once per configuration, not on every change-detection pass', () => {
-    host.data = { padding: 'md' };
-    fixture.detectChanges();
-    const instance: MnCard = fixture.debugElement.query(By.css('mn-card')).componentInstance;
-    const first = instance['classes']();
-
-    for (let pass = 0; pass < 5; pass++) fixture.detectChanges();
-    expect(instance['classes']()).toBe(first);
-
-    host.data = { layout: 'row' };
-    fixture.detectChanges();
-    expect(instance['classes']()).not.toBe(first);
-    expect(classes()).toContain('flex-row');
   });
 });

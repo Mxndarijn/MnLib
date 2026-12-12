@@ -1,35 +1,29 @@
+import type { Mock } from 'vitest';
 import { signal } from '@angular/core';
-import {ComponentFixture, TestBed} from '@angular/core/testing';
+import { FieldKind, ModalBuilder, ModalCloseReason, ModalI18nLabels } from 'mn-angular-lib';
+import { ColumnSortType, TableDataSource } from 'mn-angular-lib/collection';
+import { FormHarness, renderForm, renderWizard, WizardHarness } from './testing/modal-body-harness';
 
-import {HttpClientTestingModule} from '@angular/common/http/testing';
-import {ModalBuilder} from 'mn-angular-lib';
-import {
-  ColorFieldConfig,
-  FieldKind,
-  FormModalConfig,
-  MnFormBodyComponent,
-  MnModalRef,
-  MnWizardBodyComponent,
-  ModalCloseReason,
-  ModalI18nLabels,
-  RatingFieldConfig,
-  SliderFieldConfig,
-  WizardModalConfig,
-  WizardResult,
-} from 'mn-angular-lib';
-import {ColumnSortType, TableDataSource} from 'mn-angular-lib/collection';
+type TestRow = {
+  id: string;
+  name: string;
+  email: string;
+};
 
-type TestRow = { id: string; name: string; email: string; }
-
-function createTestDataSource(rows?: TestRow[]): TableDataSource<TestRow> {
-  const data = rows || [
-    { id: '1', name: 'Alice', email: 'alice@test.com' },
-    { id: '2', name: 'Bob', email: 'bob@test.com' },
-  ];
+/** A two-row table data source. */
+function createTestDataSource(): TableDataSource<TestRow> {
   return {
-    rows: signal<TestRow[]>(data),
+    rows: signal<TestRow[]>([
+      { id: '1', name: 'Alice', email: 'alice@test.com' },
+      { id: '2', name: 'Bob', email: 'bob@test.com' },
+    ]),
     columns: [
-      { key: 'name', header: 'Name', cell: (r: TestRow) => r.name, sortType: ColumnSortType.ALPHABETICAL },
+      {
+        key: 'name',
+        header: 'Name',
+        cell: (r: TestRow) => r.name,
+        sortType: ColumnSortType.ALPHABETICAL,
+      },
       { key: 'email', header: 'Email', cell: (r: TestRow) => r.email },
     ],
     getID: (r: TestRow) => r.id,
@@ -38,748 +32,355 @@ function createTestDataSource(rows?: TestRow[]): TableDataSource<TestRow> {
   };
 }
 
-function createMockModalRef(): MnModalRef<unknown> {
-  return {
-    close: jasmine.createSpy('close'),
-    dismiss: jasmine.createSpy('dismiss'),
-    afterClosed$: { subscribe: () => {} },
-  } as unknown as MnModalRef<unknown>;
+/** The footer buttons' texts. */
+function footer(body: FormHarness | WizardHarness): string[] {
+  return Array.from(body.root.querySelectorAll<HTMLButtonElement>('.border-t button')).map((b) =>
+    b.textContent!.trim(),
+  );
 }
 
-// =============================================================
-// Feature 9: onCancel / onDismiss Callback on Builders
-// =============================================================
-describe('Feature 9: onCancel / onDismiss Callback', () => {
-  it('should include onCancel in form builder config', () => {
-    const handler = jasmine.createSpy('onCancel');
-    const config = ModalBuilder.form()
-      .field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' })
-      .onCancel(handler)
-      .build();
+/** Submits through the footer button and returns the value onComplete received. */
+async function submitted(form: FormHarness, handle: Mock): Promise<unknown> {
+  form.submitButton().click();
+  await form.settle();
+  return handle.mock.lastCall?.[0];
+}
 
-    expect(config.onCancel).toBe(handler);
-  });
-
-  it('should include onCancel in wizard builder config', () => {
-    const handler = jasmine.createSpy('onCancel');
-    const config = ModalBuilder.wizard()
-      .addStep('S1', (s) => s.body('Hello'))
-      .onCancel(handler)
-      .build();
-
-    expect(config.onCancel).toBe(handler);
-  });
-
-  it('should include onCancel in confirmation builder config', () => {
-    const handler = jasmine.createSpy('onCancel');
-    const config = ModalBuilder.confirmation()
-      .message('Sure?')
-      .onCancel(handler)
-      .build();
-
-    expect(config.onCancel).toBe(handler);
-  });
-
-  it('should include onCancel in custom builder config', () => {
-    const handler = jasmine.createSpy('onCancel');
-    const config = ModalBuilder.custom()
-      .onCancel(handler)
-      .build();
-
-    expect(config.onCancel).toBe(handler);
-  });
-
-  it('should not have onCancel when not set', () => {
-    const config = ModalBuilder.form()
-      .field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' })
-      .build();
-
-    expect(config.onCancel).toBeUndefined();
-  });
-
-  describe('Wizard onCancel integration', () => {
-    let component: MnWizardBodyComponent;
-    let fixture: ComponentFixture<MnWizardBodyComponent>;
-    let mockModalRef: MnModalRef<unknown>;
-
-    beforeEach(async () => {
-      await TestBed.configureTestingModule({
-        imports: [MnWizardBodyComponent, HttpClientTestingModule],
-      }).compileComponents();
-    });
-
-    it('should call onCancel when back() is pressed on first step', async () => {
-      const cancelSpy = jasmine.createSpy('onCancel');
-      const config = ModalBuilder.wizard()
+describe('Feature 9: onCancel', () => {
+  // The ref runs onCancel on every dismiss (mn-modal-ref.spec); the wizard only has to dismiss.
+  it('dismisses as CANCELLED, once, when Close is pressed on the first step', async () => {
+    const wizard = await renderWizard(
+      ModalBuilder.wizard()
         .addStep('Step 1', (s) => s.body('Only'))
-        .onCancel(cancelSpy)
-        .build();
+        .build(),
+    );
 
-      fixture = TestBed.createComponent(MnWizardBodyComponent);
-      component = fixture.componentInstance;
-      mockModalRef = createMockModalRef();
-      component.config = config as WizardModalConfig;
-      component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
-      fixture.detectChanges();
+    await wizard.click('Close');
 
-      await component.back();
+    expect(wizard.modalRef.dismiss).toHaveBeenCalledTimes(1);
+    expect(wizard.modalRef.dismiss).toHaveBeenCalledWith(ModalCloseReason.CANCELLED);
+  });
 
-      expect(cancelSpy).toHaveBeenCalledWith(ModalCloseReason.CANCELLED);
-      expect(mockModalRef.dismiss).toHaveBeenCalledWith(ModalCloseReason.CANCELLED);
-    });
-
-    it('should not call onCancel when navigating back (not on first step)', async () => {
-      const cancelSpy = jasmine.createSpy('onCancel');
-      const config = ModalBuilder.wizard()
+  it('does not run onCancel when Back only steps back', async () => {
+    const onCancel = vi.fn();
+    const wizard = await renderWizard(
+      ModalBuilder.wizard()
         .addStep('Step 1', (s) => s.body('A'))
         .addStep('Step 2', (s) => s.body('B'))
-        .onCancel(cancelSpy)
-        .build();
+        .onCancel(onCancel)
+        .build(),
+    );
 
-      fixture = TestBed.createComponent(MnWizardBodyComponent);
-      component = fixture.componentInstance;
-      mockModalRef = createMockModalRef();
-      component.config = config as WizardModalConfig;
-      component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
-      fixture.detectChanges();
+    await wizard.next();
+    await wizard.click('Back');
 
-      await component.next();
-      await component.back();
-
-      expect(cancelSpy).not.toHaveBeenCalled();
-    });
+    expect(wizard.currentStep()).toBe('Step 1');
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(wizard.modalRef.dismiss).not.toHaveBeenCalled();
   });
 });
 
-// =============================================================
-// Feature 10: i18n / Localization Support
-// =============================================================
 describe('Feature 10: i18n / Localization Support', () => {
-  it('should include i18n labels in form builder config', () => {
-    const labels: ModalI18nLabels = {
-      submit: 'Enviar',
-      cancel: 'Cancelar',
-    };
-    const config = ModalBuilder.form()
-      .field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' })
-      .i18n(labels)
-      .build();
-
-    expect(config.i18n).toEqual(labels);
-  });
-
-  it('should include i18n labels in wizard builder config', () => {
-    const labels: ModalI18nLabels = {
-      next: 'Volgende',
-      back: 'Terug',
-      complete: 'Voltooien',
-    };
-    const config = ModalBuilder.wizard()
-      .addStep('S1', (s) => s.body(''))
-      .i18n(labels)
-      .build();
-
-    expect(config.i18n).toEqual(labels);
-  });
-
-  it('should not have i18n when not set', () => {
-    const config = ModalBuilder.form()
-      .field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' })
-      .build();
-
-    expect(config.i18n).toBeUndefined();
-  });
-
-  describe('Form i18n integration', () => {
-    let component: MnFormBodyComponent;
-    let fixture: ComponentFixture<MnFormBodyComponent>;
-
-    beforeEach(async () => {
-      await TestBed.configureTestingModule({
-        imports: [MnFormBodyComponent, HttpClientTestingModule],
-      }).compileComponents();
-    });
-
-    it('should use default labels when no i18n is set', () => {
-      const config = ModalBuilder.form()
+  describe('form', () => {
+    /** A one-field form with `labels`, whose submit stays in flight. */
+    function form(labels?: ModalI18nLabels) {
+      const builder = ModalBuilder.form()
         .field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' })
-        .build();
+        .onComplete({ handle: () => new Promise<void>(() => {}) });
+      return (labels ? builder.i18n(labels) : builder).build();
+    }
 
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
+    it('labels its footer Cancel / Submit, and Submitting... while in flight', async () => {
+      const body = await renderForm(form());
+      expect(footer(body)).toEqual(['Cancel', 'Submit']);
 
-      expect(component.labels.submit).toBe('Submit');
-      expect(component.labels.cancel).toBe('Cancel');
-      expect(component.labels.submitting).toBe('Submitting...');
-      expect(component.labels.selectPlaceholder).toBe('Select...');
-      expect(component.labels.loading).toBe('Loading...');
-      expect(component.labels.fileUploadPrompt).toBe('Click or drag files here');
+      body.submitButton().click();
+      await body.settle();
+
+      expect(body.submitButton().textContent!.trim()).toBe('Submitting...');
     });
 
-    it('should use custom i18n labels when set', () => {
-      const config = ModalBuilder.form()
-        .field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' })
-        .i18n({
-          submit: 'Enviar',
-          cancel: 'Cancelar',
-          submitting: 'Enviando...',
-          selectPlaceholder: 'Seleccionar...',
-          loading: 'Cargando...',
-          fileUploadPrompt: 'Haga clic o arrastre archivos aquí',
-        })
-        .build();
+    it('takes its footer labels from i18n', async () => {
+      const body = await renderForm(
+        form({ submit: 'Enviar', cancel: 'Cancelar', submitting: 'Enviando...' }),
+      );
+      expect(footer(body)).toEqual(['Cancelar', 'Enviar']);
 
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
+      body.submitButton().click();
+      await body.settle();
 
-      expect(component.labels.submit).toBe('Enviar');
-      expect(component.labels.cancel).toBe('Cancelar');
-      expect(component.labels.submitting).toBe('Enviando...');
-      expect(component.labels.selectPlaceholder).toBe('Seleccionar...');
-      expect(component.labels.loading).toBe('Cargando...');
-      expect(component.labels.fileUploadPrompt).toBe('Haga clic o arrastre archivos aquí');
+      expect(body.submitButton().textContent!.trim()).toBe('Enviando...');
     });
 
-    it('should render custom submit/cancel labels in DOM', () => {
-      const config = ModalBuilder.form()
-        .field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' })
-        .i18n({ submit: 'Senden', cancel: 'Abbrechen' })
-        .build();
+    it('shows the i18n select placeholder and loading text in a select', async () => {
+      let resolveLoad!: (options: { label: string; value: string }[]) => void;
+      const body = await renderForm(
+        ModalBuilder.form<{ role: string }>()
+          .field({
+            kind: FieldKind.SELECT,
+            key: 'role',
+            label: 'Role',
+            options: [],
+            dataSource: {
+              load: () =>
+                new Promise((resolve) => {
+                  resolveLoad = resolve;
+                }),
+            },
+          })
+          .i18n({ selectPlaceholder: 'Kies...', loading: 'Laden...' })
+          .build(),
+      );
+      const trigger = (): string => body.control<HTMLElement>('Role').textContent!.trim();
+      expect(trigger()).toBe('Laden...');
 
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
+      resolveLoad([{ label: 'Admin', value: 'admin' }]);
+      await body.settle();
 
-      const el = fixture.nativeElement as HTMLElement;
-      const buttons = el.querySelectorAll('button');
-      const buttonTexts = Array.from(buttons).map(b => b.textContent?.trim());
-      expect(buttonTexts).toContain('Senden');
-      expect(buttonTexts).toContain('Abbrechen');
+      expect(trigger()).toBe('Kies...');
     });
   });
 
-  describe('Wizard i18n integration', () => {
-    let component: MnWizardBodyComponent;
-    let fixture: ComponentFixture<MnWizardBodyComponent>;
-
-    beforeEach(async () => {
-      await TestBed.configureTestingModule({
-        imports: [MnWizardBodyComponent, HttpClientTestingModule],
-      }).compileComponents();
-    });
-
-    it('should use default wizard labels when no i18n is set', () => {
-      const config = ModalBuilder.wizard()
-        .addStep('S1', (s) => s.body(''))
-        .build();
-
-      fixture = TestBed.createComponent(MnWizardBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as WizardModalConfig;
-      component.modalRef = createMockModalRef() as unknown as MnModalRef<WizardResult>;
-      fixture.detectChanges();
-
-      expect(component.labels.next).toBe('Next');
-      expect(component.labels.back).toBe('Back');
-      expect(component.labels.close).toBe('Close');
-      expect(component.labels.complete).toBe('Complete');
-      expect(component.labels.completing).toBe('Completing...');
-    });
-
-    it('should use custom wizard i18n labels', () => {
-      const config = ModalBuilder.wizard()
-        .addStep('S1', (s) => s.body(''))
-        .i18n({ next: 'Volgende', back: 'Terug', close: 'Sluiten', complete: 'Voltooien', completing: 'Bezig...' })
-        .build();
-
-      fixture = TestBed.createComponent(MnWizardBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as WizardModalConfig;
-      component.modalRef = createMockModalRef() as unknown as MnModalRef<WizardResult>;
-      fixture.detectChanges();
-
-      expect(component.labels.next).toBe('Volgende');
-      expect(component.labels.back).toBe('Terug');
-      expect(component.labels.close).toBe('Sluiten');
-      expect(component.labels.complete).toBe('Voltooien');
-      expect(component.labels.completing).toBe('Bezig...');
-    });
-
-    it('should render custom wizard labels in DOM', () => {
-      const config = ModalBuilder.wizard()
+  describe('wizard', () => {
+    /** A two-step wizard with `labels`, whose completion stays in flight. */
+    function wizard(labels?: ModalI18nLabels) {
+      const builder = ModalBuilder.wizard()
         .addStep('S1', (s) => s.body('A'))
         .addStep('S2', (s) => s.body('B'))
-        .i18n({ next: 'Weiter', back: 'Zurück' })
-        .build();
+        .onComplete({ handle: () => new Promise<void>(() => {}) });
+      return (labels ? builder.i18n(labels) : builder).build();
+    }
 
-      fixture = TestBed.createComponent(MnWizardBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as WizardModalConfig;
-      component.modalRef = createMockModalRef() as unknown as MnModalRef<WizardResult>;
-      fixture.detectChanges();
+    it('labels its footer Close / Next, Back / Complete, and Completing... while in flight', async () => {
+      const body = await renderWizard(wizard());
+      expect(footer(body)).toEqual(['Close', 'Next']);
 
-      const el = fixture.nativeElement as HTMLElement;
-      const buttons = el.querySelectorAll('button');
-      const buttonTexts = Array.from(buttons).map(b => b.textContent?.trim());
-      expect(buttonTexts).toContain('Weiter');
+      await body.next();
+      expect(footer(body)).toEqual(['Back', 'Complete']);
+
+      body.primary().click();
+      await body.settle();
+      expect(body.primary().textContent!.trim()).toBe('Completing...');
+    });
+
+    it('takes its footer labels from i18n', async () => {
+      const body = await renderWizard(
+        wizard({
+          next: 'Volgende',
+          back: 'Terug',
+          close: 'Sluiten',
+          complete: 'Voltooien',
+          completing: 'Bezig...',
+        }),
+      );
+      expect(footer(body)).toEqual(['Sluiten', 'Volgende']);
+
+      await body.next();
+      expect(footer(body)).toEqual(['Terug', 'Voltooien']);
+
+      body.primary().click();
+      await body.settle();
+      expect(body.primary().textContent!.trim()).toBe('Bezig...');
     });
   });
 });
 
-// =============================================================
-// Feature 12: Single-Select Table
-// =============================================================
 describe('Feature 12: Single-Select Table', () => {
-  it('should have SINGLE_SELECT_TABLE in FieldKind enum', () => {
-    expect(FieldKind.SINGLE_SELECT_TABLE).toBe('single-select-table');
-  });
-
-  it('should include SINGLE_SELECT_TABLE in form builder config', () => {
-    type Model = { selectedUser: string; }
-    const mockDs = createTestDataSource();
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.SINGLE_SELECT_TABLE,
-        key: 'selectedUser',
-        label: 'Select User',
-        tableDataSource: mockDs as unknown as TableDataSource<unknown>,
-      })
-      .build();
-
-    expect(config.fields[0].kind).toBe(FieldKind.SINGLE_SELECT_TABLE);
-  });
-
-  describe('Component integration', () => {
-    let component: MnFormBodyComponent;
-    let fixture: ComponentFixture<MnFormBodyComponent>;
-
-    beforeEach(async () => {
-      await TestBed.configureTestingModule({
-        imports: [MnFormBodyComponent, HttpClientTestingModule],
-      }).compileComponents();
-    });
-
-    it('should create form control for SINGLE_SELECT_TABLE field', () => {
-      type Model = { selectedUser: string; }
-      const mockDs = createTestDataSource();
-      const config = ModalBuilder.form<Model>()
+  /** Renders a single-select table field; `handle` receives the submitted value. */
+  function render(handle: Mock, getRowValue?: (row: TestRow) => string) {
+    const dataSource = createTestDataSource();
+    dataSource.selectionMode = 'multi';
+    // Opted in, so the summary's "Clear all" can empty the selection.
+    dataSource.selectionSummary = true;
+    return renderForm(
+      ModalBuilder.form<{ user: string }>()
         .field({
           kind: FieldKind.SINGLE_SELECT_TABLE,
-          key: 'selectedUser',
+          key: 'user',
           label: 'Select User',
-          tableDataSource: mockDs,
+          tableDataSource: dataSource as TableDataSource<unknown>,
+          getRowValue: getRowValue as ((row: unknown) => string) | undefined,
         })
-        .build();
-
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
-
-      expect(component.form.contains('selectedUser')).toBeTrue();
-    });
-
-    it('should force single selection mode on table data source', () => {
-      type Model = { selectedUser: string; }
-      const mockDs = createTestDataSource();
-      const config = ModalBuilder.form<Model>()
-        .field({
-          kind: FieldKind.SINGLE_SELECT_TABLE,
-          key: 'selectedUser',
-          label: 'Select User',
-          tableDataSource: mockDs,
-        })
-        .build();
-
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
-
-      expect(component.tableDataSources['selectedUser'].selectionMode).toBe('single');
-    });
-
-    it('should set single value (not array) on selection change', () => {
-      type Model = { selectedUser: string; }
-      const mockDs = createTestDataSource();
-      const config = ModalBuilder.form<Model>()
-        .field({
-          kind: FieldKind.SINGLE_SELECT_TABLE,
-          key: 'selectedUser',
-          label: 'Select User',
-          tableDataSource: mockDs,
-        })
-        .build();
-
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
-
-      component.onTableSelectionChange(config.fields[0], [{ id: 'user-1', name: 'Alice' }]);
-      expect(component.form.get('selectedUser')!.value).toBe('user-1');
-    });
-
-    it('should set null when no row is selected', () => {
-      type Model = { selectedUser: string; }
-      const mockDs = createTestDataSource();
-      const config = ModalBuilder.form<Model>()
-        .field({
-          kind: FieldKind.SINGLE_SELECT_TABLE,
-          key: 'selectedUser',
-          label: 'Select User',
-          tableDataSource: mockDs,
-        })
-        .build();
-
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
-
-      component.onTableSelectionChange(config.fields[0], []);
-      expect(component.form.get('selectedUser')!.value).toBeNull();
-    });
-
-    it('should use custom getRowValue for single select table', () => {
-      type Model = { selectedEmail: string; }
-      const mockDs = createTestDataSource();
-      const config = ModalBuilder.form<Model>()
-        .field({
-          kind: FieldKind.SINGLE_SELECT_TABLE,
-          key: 'selectedEmail',
-          label: 'Select User',
-          tableDataSource: mockDs,
-          getRowValue: (row: unknown) => (row as TestRow).email,
-        })
-        .build();
-
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
-
-      component.onTableSelectionChange(config.fields[0], [{ id: '1', email: 'alice@test.com' }]);
-      expect(component.form.get('selectedEmail')!.value).toBe('alice@test.com');
-    });
-  });
-});
-
-// =============================================================
-// Feature 13: Color Picker / Rating / Slider Fields
-// =============================================================
-describe('Feature 13: Color Picker / Rating / Slider Fields', () => {
-  let component: MnFormBodyComponent;
-  let fixture: ComponentFixture<MnFormBodyComponent>;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [MnFormBodyComponent, HttpClientTestingModule],
-    }).compileComponents();
-  });
-
-  function setup<TModel, TResult = TModel>(config: Readonly<FormModalConfig<TModel, TResult>>) {
-    fixture = TestBed.createComponent(MnFormBodyComponent);
-    component = fixture.componentInstance;
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = createMockModalRef();
-    fixture.detectChanges();
+        .onComplete({ handle })
+        .build(),
+    );
   }
 
-  // --- Color Picker ---
+  /** Clicks the selection control of the row named `name`. */
+  async function pickRow(form: FormHarness, name: string): Promise<void> {
+    const row = Array.from(form.root.querySelectorAll<HTMLElement>('tbody tr')).find(
+      (r) => r.textContent!.includes(name),
+    );
+    row!.querySelector<HTMLInputElement>('input')!.click();
+    await form.settle();
+  }
+
+  it('keeps one row selected, even when the data source said multi, and submits its id', async () => {
+    const handle = vi.fn().mockResolvedValue(undefined);
+    const form = await render(handle);
+
+    await pickRow(form, 'Alice');
+    await pickRow(form, 'Bob');
+
+    const checked = Array.from(form.root.querySelectorAll<HTMLInputElement>('tbody input')).map(
+      (i) => i.checked,
+    );
+    expect(checked).toEqual([false, true]);
+    expect(await submitted(form, handle)).toEqual({ user: '2' });
+  });
+
+  it('submits what getRowValue returns for the selected row', async () => {
+    const handle = vi.fn().mockResolvedValue(undefined);
+    const form = await render(handle, (r) => r.email);
+
+    await pickRow(form, 'Alice');
+
+    expect(await submitted(form, handle)).toEqual({ user: 'alice@test.com' });
+  });
+
+  it('submits null once the selection is cleared', async () => {
+    const handle = vi.fn().mockResolvedValue(undefined);
+    const form = await render(handle);
+    await pickRow(form, 'Alice');
+
+    await form.click('Clear all');
+
+    expect(await submitted(form, handle)).toEqual({ user: null });
+  });
+});
+
+describe('Feature 13: Color Picker / Rating / Slider Fields', () => {
   describe('Color Picker', () => {
-    it('should have COLOR in FieldKind enum', () => {
-      expect(FieldKind.COLOR).toBe('color');
+    /** Renders a colour field; `handle` receives the submitted value. */
+    function render(handle = vi.fn().mockResolvedValue(undefined)) {
+      return renderForm(
+        ModalBuilder.form<{ color: string }>()
+          .field({
+            kind: FieldKind.COLOR,
+            key: 'color',
+            label: 'Color',
+            swatches: ['#ff0000', '#00ff00'],
+          })
+          .onComplete({ handle })
+          .build(),
+      );
+    }
+
+    it('shows black until a colour is picked', async () => {
+      const form = await render();
+
+      expect(form.control('Color').value).toBe('#000000');
+      expect(form.text()).toContain('#000000');
     });
 
-    it('should create form control for COLOR field', () => {
-      type Model = { color: string; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.COLOR, key: 'color', label: 'Color' })
-        .build();
-      setup(config);
-      expect(component.form.contains('color')).toBeTrue();
+    it('submits a colour picked in the colour input', async () => {
+      const handle = vi.fn().mockResolvedValue(undefined);
+      const form = await render(handle);
+
+      await form.type('Color', '#ff5500');
+
+      expect(form.text()).toContain('#ff5500');
+      expect(await submitted(form, handle)).toEqual({ color: '#ff5500' });
     });
 
-    it('should return default color value #000000', () => {
-      type Model = { color: string; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.COLOR, key: 'color', label: 'Color' })
-        .build();
-      setup(config);
-      expect(component.getColorValue(config.fields[0])).toBe('#000000');
-    });
+    it('submits a swatch clicked, and rings it', async () => {
+      const handle = vi.fn().mockResolvedValue(undefined);
+      const form = await render(handle);
+      const swatch = form.root.querySelector<HTMLButtonElement>(
+        '[aria-label="Select color #00ff00"]',
+      )!;
 
-    it('should update color via onColorChange', () => {
-      type Model = { color: string; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.COLOR, key: 'color', label: 'Color' })
-        .build();
-      setup(config);
+      swatch.click();
+      await form.settle();
 
-      const mockEvent = {target: {value: '#ff5500'}} as unknown as Event;
-      component.onColorChange(config.fields[0], mockEvent);
-      expect(component.form.get('color')!.value).toBe('#ff5500');
-    });
-
-    it('should set color from swatch', () => {
-      type Model = { color: string; }
-      const config = ModalBuilder.form<Model>()
-        .field({
-          kind: FieldKind.COLOR, key: 'color', label: 'Color',
-          swatches: ['#ff0000', '#00ff00', '#0000ff'],
-        })
-        .build();
-      setup(config);
-
-      component.setColorFromSwatch(config.fields[0], '#00ff00');
-      expect(component.form.get('color')!.value).toBe('#00ff00');
-    });
-
-    it('should preserve swatches in config', () => {
-      type Model = { color: string; }
-      const swatches = ['#ff0000', '#00ff00', '#0000ff'];
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.COLOR, key: 'color', label: 'Color', swatches })
-        .build();
-
-      expect((config.fields[0] as ColorFieldConfig).swatches).toEqual(swatches);
-    });
-
-    it('should render color input in DOM', () => {
-      type Model = { color: string; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.COLOR, key: 'color', label: 'Pick Color' })
-        .build();
-      setup(config);
-
-      const el = fixture.nativeElement as HTMLElement;
-      const colorInput = el.querySelector('input[type="color"]');
-      expect(colorInput).toBeTruthy();
+      expect(swatch.classList).toContain('ring-2');
+      expect(await submitted(form, handle)).toEqual({ color: '#00ff00' });
     });
   });
 
-  // --- Rating ---
   describe('Rating', () => {
-    it('should have RATING in FieldKind enum', () => {
-      expect(FieldKind.RATING).toBe('rating');
+    /** The rating's star buttons. */
+    function stars(form: FormHarness): HTMLButtonElement[] {
+      return Array.from(form.root.querySelectorAll<HTMLButtonElement>('[role="group"] button'));
+    }
+
+    it('draws five stars by default and starts at 0 / 5', async () => {
+      const form = await renderForm(
+        ModalBuilder.form<{ rating: number }>()
+          .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating' })
+          .build(),
+      );
+
+      expect(stars(form).length).toBe(5);
+      expect(form.text()).toContain('0 / 5');
     });
 
-    it('should create form control for RATING field', () => {
-      type Model = { rating: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating' })
-        .build();
-      setup(config);
-      expect(component.form.contains('rating')).toBeTrue();
-    });
+    it('draws max stars, and submits the star clicked', async () => {
+      const handle = vi.fn().mockResolvedValue(undefined);
+      const form = await renderForm(
+        ModalBuilder.form<{ rating: number }>()
+          .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating', max: 10 })
+          .onComplete({ handle })
+          .build(),
+      );
+      expect(stars(form).length).toBe(10);
 
-    it('should return default rating range of 5', () => {
-      type Model = { rating: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating' })
-        .build();
-      setup(config);
-      expect(component.getRatingRange(config.fields[0])).toEqual([1, 2, 3, 4, 5]);
-    });
+      stars(form)[3].click();
+      await form.settle();
 
-    it('should return custom rating range', () => {
-      type Model = { rating: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating', max: 10 })
-        .build();
-      setup(config);
-      expect(component.getRatingRange(config.fields[0]).length).toBe(10);
-    });
-
-    it('should set rating value', () => {
-      type Model = { rating: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating' })
-        .build();
-      setup(config);
-
-      component.setRating(config.fields[0], 4);
-      expect(component.form.get('rating')!.value).toBe(4);
-      expect(component.getRatingValue(config.fields[0])).toBe(4);
-    });
-
-    it('should render star buttons in DOM', () => {
-      type Model = { rating: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating', max: 5 })
-        .build();
-      setup(config);
-
-      const el = fixture.nativeElement as HTMLElement;
-      // Stars are rendered as buttons with ★ character
-      const starButtons = el.querySelectorAll('button');
-      // Filter out footer buttons (Cancel/Submit)
-      const ratingButtons = Array.from(starButtons).filter(b => b.textContent?.includes('★'));
-      expect(ratingButtons.length).toBe(5);
-    });
-
-    it('should preserve icon and allowHalf in config', () => {
-      type Model = { rating: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating', icon: 'heart', allowHalf: true })
-        .build();
-
-      const field = config.fields[0] as RatingFieldConfig;
-      expect(field.icon).toBe('heart');
-      expect(field.allowHalf).toBeTrue();
+      expect(form.text()).toContain('4 / 10');
+      expect(stars(form)[3].classList).toContain('text-yellow-400');
+      expect(stars(form)[4].classList).not.toContain('text-yellow-400');
+      expect(await submitted(form, handle)).toEqual({ rating: 4 });
     });
   });
 
-  // --- Slider ---
   describe('Slider', () => {
-    it('should have SLIDER in FieldKind enum', () => {
-      expect(FieldKind.SLIDER).toBe('slider');
+    it('starts at 0 on a 0 to 100 range by default', async () => {
+      const form = await renderForm(
+        ModalBuilder.form<{ volume: number }>()
+          .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume' })
+          .build(),
+      );
+      const slider = form.control('Volume');
+
+      expect([slider.min, slider.max, slider.step, slider.value]).toEqual(['0', '100', '1', '0']);
     });
 
-    it('should create form control for SLIDER field', () => {
-      type Model = { volume: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume' })
-        .build();
-      setup(config);
-      expect(component.form.contains('volume')).toBeTrue();
+    it('starts at min, takes its range from the config and shows the value with its unit', async () => {
+      const form = await renderForm(
+        ModalBuilder.form<{ volume: number }>()
+          .field({
+            kind: FieldKind.SLIDER,
+            key: 'volume',
+            label: 'Volume',
+            min: 10,
+            max: 50,
+            step: 5,
+            unit: '%',
+          })
+          .build(),
+      );
+      const slider = form.control('Volume');
+
+      expect([slider.min, slider.max, slider.step, slider.value]).toEqual(['10', '50', '5', '10']);
+      expect(form.text()).toContain('10%');
     });
 
-    it('should return default slider value (min or 0)', () => {
-      type Model = { volume: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume' })
-        .build();
-      setup(config);
-      expect(component.getSliderValue(config.fields[0])).toBe(0);
-    });
+    it('starts at the initial value and submits the value slid to, as a number', async () => {
+      const handle = vi.fn().mockResolvedValue(undefined);
+      const form = await renderForm(
+        ModalBuilder.form<{ volume: number }>()
+          .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume' })
+          .initialValue({ volume: 50 })
+          .onComplete({ handle })
+          .build(),
+      );
+      expect(form.control('Volume').value).toBe('50');
 
-    it('should return custom min as default slider value', () => {
-      type Model = { volume: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume', min: 10 })
-        .build();
-      setup(config);
-      expect(component.getSliderValue(config.fields[0])).toBe(10);
-    });
+      await form.type('Volume', '75');
 
-    it('should update slider value via onSliderChange', () => {
-      type Model = { volume: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume' })
-        .build();
-      setup(config);
-
-      const mockEvent = {target: {value: '75'}} as unknown as Event;
-      component.onSliderChange(config.fields[0], mockEvent);
-      expect(component.form.get('volume')!.value).toBe(75);
-    });
-
-    it('should render range input in DOM', () => {
-      type Model = { volume: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume' })
-        .build();
-      setup(config);
-
-      const el = fixture.nativeElement as HTMLElement;
-      const rangeInput = el.querySelector('input[type="range"]');
-      expect(rangeInput).toBeTruthy();
-    });
-
-    it('should preserve unit and showValue in config', () => {
-      type Model = { volume: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume', unit: '%', showValue: true, min: 0, max: 100, step: 5 })
-        .build();
-
-      const field = config.fields[0] as SliderFieldConfig;
-      expect(field.unit).toBe('%');
-      expect(field.showValue).toBeTrue();
-      expect(field.min).toBe(0);
-      expect(field.max).toBe(100);
-      expect(field.step).toBe(5);
-    });
-
-    it('should use initial value for slider', () => {
-      type Model = { volume: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume' })
-        .initialValue({ volume: 50 })
-        .build();
-      setup(config);
-      expect(component.getSliderValue(config.fields[0])).toBe(50);
+      expect(await submitted(form, handle)).toEqual({ volume: 75 });
     });
   });
 });
-
-// =============================================================
-// Feature 11: Select field i18n placeholder (shown in the custom select trigger)
-// =============================================================
-describe('Feature 11: Select Field i18n Integration', () => {
-  let component: MnFormBodyComponent;
-  let fixture: ComponentFixture<MnFormBodyComponent>;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [MnFormBodyComponent, HttpClientTestingModule],
-    }).compileComponents();
-  });
-
-  it('should use custom selectPlaceholder from i18n in select field', () => {
-    type Model = { role: string; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.SELECT, key: 'role', label: 'Role',
-        options: [{ label: 'Admin', value: 'admin' }],
-      })
-      .i18n({ selectPlaceholder: 'Kies...' })
-      .build();
-
-    fixture = TestBed.createComponent(MnFormBodyComponent);
-    component = fixture.componentInstance;
-    component.config = config as FormModalConfig<unknown, unknown>;
-    component.modalRef = createMockModalRef();
-    fixture.detectChanges();
-
-    const el = fixture.nativeElement as HTMLElement;
-    const trigger = el.querySelector('mn-lib-select [role="combobox"]');
-    expect(trigger?.textContent?.trim()).toContain('Kies...');
-  });
-
-  it('should use default Select... placeholder when no i18n', () => {
-    type Model = { role: string; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.SELECT, key: 'role', label: 'Role',
-        options: [{ label: 'Admin', value: 'admin' }],
-      })
-      .build();
-
-    fixture = TestBed.createComponent(MnFormBodyComponent);
-    component = fixture.componentInstance;
-    component.config = config as FormModalConfig<unknown, unknown>;
-    component.modalRef = createMockModalRef();
-    fixture.detectChanges();
-
-    const el = fixture.nativeElement as HTMLElement;
-    const trigger = el.querySelector('mn-lib-select [role="combobox"]');
-    expect(trigger?.textContent?.trim()).toContain('Select...');
-  });
-});
-
-

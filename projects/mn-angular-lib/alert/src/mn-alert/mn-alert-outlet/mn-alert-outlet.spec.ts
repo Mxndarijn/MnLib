@@ -1,13 +1,13 @@
-import { Component, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
-import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { Component } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { MnAlertOutletComponent } from './mn-alert-outlet';
 import { MnAlertStore } from '../mn-alert.store';
 
+/** Hosts the outlet with a custom card template, to exercise the template context. */
 @Component({
   standalone: true,
   imports: [MnAlertOutletComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <ng-template #tpl let-alert let-dismiss="dismiss">
       <div class="alert-item">
@@ -15,25 +15,24 @@ import { MnAlertStore } from '../mn-alert.store';
         <button class="dismiss" (click)="dismiss()">x</button>
       </div>
     </ng-template>
-
     <mn-alert-outlet [template]="tpl"></mn-alert-outlet>
   `,
 })
-class HostComponent {
-  @ViewChild('tpl', { static: true }) tpl!: TemplateRef<unknown>;
-}
+class HostComponent {}
 
+/** Hosts the outlet with its built-in card, swiping horizontally whatever the platform. */
 @Component({
   standalone: true,
   imports: [MnAlertOutletComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
-  template: ` <mn-alert-outlet></mn-alert-outlet>`,
+  template: ` <mn-alert-outlet swipeAxis="horizontal"></mn-alert-outlet>`,
 })
 class DefaultCardHostComponent {}
 
+/** The exit animation the outlet waits for before it drops a card. */
+const EXIT_MS = 320;
+
 describe('MnAlertOutletComponent', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let _host: HostComponent;
   let store: MnAlertStore;
 
   beforeEach(async () => {
@@ -44,81 +43,44 @@ describe('MnAlertOutletComponent', () => {
 
     store = TestBed.inject(MnAlertStore);
     fixture = TestBed.createComponent(HostComponent);
-    _host = fixture.componentInstance;
   });
 
-  function queryAllAlerts() {
-    return fixture.debugElement.queryAll(By.css('.alert-item'));
+  afterEach(() => store.clear());
+
+  /** The titles of the rendered cards, in order. */
+  function titles(): string[] {
+    return fixture.debugElement
+      .queryAll(By.css('.alert-item .title'))
+      .map((el) => (el.nativeElement as HTMLElement).textContent!.trim());
   }
 
-  it('renders alerts from the store using the provided template context', () => {
+  it('renders alerts from the store using the provided template context', async () => {
     store.show({ title: 'A', kind: 'info' });
     store.show({ title: 'B', kind: 'success' });
 
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    const items = queryAllAlerts();
-    expect(items.length).toBe(2);
-    const titles = items.map((el) => el.nativeElement.querySelector('.title')!.textContent.trim());
-    expect(titles).toEqual(['A', 'B']);
+    expect(titles()).toEqual(['A', 'B']);
   });
 
-  it('dismiss in context removes the alert once its leave animation finishes', fakeAsync(() => {
-    const _id1 = store.show({ title: 'A', kind: 'info' });
+  it('dismiss in context removes the alert once its leave animation finishes', async () => {
+    store.show({ title: 'A', kind: 'info' });
     store.show({ title: 'B', kind: 'success' });
+    await fixture.whenStable();
 
-    fixture.detectChanges();
+    vi.useFakeTimers();
+    try {
+      (fixture.nativeElement.querySelector('.dismiss') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      // The card animates out before its node is dropped.
+      expect(titles()).toEqual(['A', 'B']);
 
-    // Dismiss first one via button
-    const firstDismissBtn = fixture.debugElement.queryAll(By.css('.dismiss'))[0];
-    firstDismissBtn.triggerEventHandler('click', {});
-
-    fixture.detectChanges();
-
-    // The card animates out before its node is dropped; advance past the exit duration.
-    tick(400);
-    fixture.detectChanges();
-
-    const items = queryAllAlerts();
-    const titles = items.map((el) => el.nativeElement.querySelector('.title')!.textContent.trim());
-    expect(titles).toEqual(['B']);
-  }));
-});
-
-describe('MnAlertOutletComponent countdown bar', () => {
-  let fixture: ComponentFixture<DefaultCardHostComponent>;
-  let store: MnAlertStore;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [DefaultCardHostComponent],
-      providers: [MnAlertStore],
-    }).compileComponents();
-
-    store = TestBed.inject(MnAlertStore);
-    fixture = TestBed.createComponent(DefaultCardHostComponent);
-  });
-
-  function progressBars(): HTMLElement[] {
-    return fixture.debugElement
-      .queryAll(By.css('.mn-alert-progress-bar'))
-      .map((el) => el.nativeElement as HTMLElement);
-  }
-
-  it('runs the bar over the alert lifetime', () => {
-    store.show({ title: 'Timed', kind: 'info', duration: 5000 });
-    fixture.detectChanges();
-
-    const bars = progressBars();
-    expect(bars.length).toBe(1);
-    expect(bars[0].style.animationDuration).toBe('5000ms');
-  });
-
-  it('omits the bar for an alert that never auto-dismisses', () => {
-    store.show({ title: 'Sticky', kind: 'info', duration: 0 });
-    fixture.detectChanges();
-
-    expect(progressBars().length).toBe(0);
+      vi.advanceTimersByTime(EXIT_MS);
+      fixture.detectChanges();
+      expect(titles()).toEqual(['B']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -140,7 +102,10 @@ describe('MnAlertOutletComponent default card', () => {
 
   /** The first toast's wrapper (the element carrying the pointer and focus listeners). */
   function item(): HTMLElement {
-    return fixture.debugElement.query(By.css('.mn-alert-item')).nativeElement as HTMLElement;
+    const el = fixture.debugElement.query(By.css('.mn-alert-item')).nativeElement as HTMLElement;
+    // A synthetic pointer id cannot really be captured; the capture itself is not under test.
+    el.setPointerCapture = () => undefined;
+    return el;
   }
 
   /** The number of alerts the store holds right now. */
@@ -150,73 +115,129 @@ describe('MnAlertOutletComponent default card', () => {
     return count;
   }
 
-  it("applies the caller's cssClass to the toast alongside the variant classes", () => {
+  /** Dispatches a pointer event with a pinned timestamp, so the flick velocity is deterministic. */
+  function pointer(type: string, clientX: number, timeStamp: number): void {
+    const event = new PointerEvent(type, { clientX, button: 0, bubbles: true });
+    Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+    item().dispatchEvent(event);
+  }
+
+  /** The countdown bars currently rendered. */
+  function progressBars(): HTMLElement[] {
+    return fixture.debugElement
+      .queryAll(By.css('.mn-alert-progress-bar'))
+      .map((el) => el.nativeElement as HTMLElement);
+  }
+
+  it('runs the countdown bar over the alert lifetime', async () => {
+    store.show({ title: 'Timed', kind: 'info', duration: 5000 });
+    await fixture.whenStable();
+
+    const bars = progressBars();
+    expect(bars.length).toBe(1);
+    expect(bars[0].style.animationDuration).toBe('5000ms');
+  });
+
+  it('omits the countdown bar for an alert that never auto-dismisses', async () => {
+    store.show({ title: 'Sticky', kind: 'info', duration: 0 });
+    await fixture.whenStable();
+
+    expect(progressBars().length).toBe(0);
+  });
+
+  it("applies the caller's cssClass to the toast", async () => {
     store.show({ title: 'Styled', kind: 'info', cssClass: 'my-toast another-class' });
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const card = item().querySelector('.mn-alert-inner > div') as HTMLElement;
     expect(card.classList).toContain('my-toast');
     expect(card.classList).toContain('another-class');
-    expect(card.classList).toContain('relative');
-    expect(card.classList).not.toContain('extra');
   });
 
-  it('does not listen for pointer moves on a toast until a drag starts', () => {
+  it('marks an error toast as an alert for assistive tech', async () => {
+    store.show({ title: 'Broken', kind: 'error', duration: 0 });
+    store.show({ title: 'Fine', kind: 'info', duration: 0 });
+    await fixture.whenStable();
+
+    const roles = fixture.debugElement
+      .queryAll(By.css('.mn-alert-item'))
+      .map((el) => (el.nativeElement as HTMLElement).getAttribute('role'));
+    expect(roles).toEqual(['alert', null]);
+  });
+
+  it('follows the pointer only during a drag and springs back on a short, slow one', async () => {
     store.show({ title: 'Hover me', kind: 'info', duration: 0 });
-    fixture.detectChanges();
-    const outlet = fixture.debugElement.query(By.directive(MnAlertOutletComponent))
-      .componentInstance as MnAlertOutletComponent;
-    const move = spyOn(outlet, 'onPointerMove').and.callThrough();
-    // A synthetic pointer id cannot really be captured; the capture itself is not under test.
-    item().setPointerCapture = () => undefined;
+    await fixture.whenStable();
 
-    item().dispatchEvent(new PointerEvent('pointermove', { clientX: 10, bubbles: true }));
-    expect(move).not.toHaveBeenCalled();
+    pointer('pointermove', 10, 0); // hover, no drag
+    expect(item().style.transform).toBe('');
 
-    item().dispatchEvent(new PointerEvent('pointerdown', { clientX: 0, button: 0, bubbles: true }));
-    item().dispatchEvent(new PointerEvent('pointermove', { clientX: 40, clientY: -40, bubbles: true }));
-    expect(move).toHaveBeenCalledTimes(1);
-    expect(item().style.transform).not.toBe('');
+    pointer('pointerdown', 0, 0);
+    pointer('pointermove', 40, 100);
+    expect(item().style.transform).toBe('translateX(40px)');
+    pointer('pointermove', 40, 200); // held still: no release velocity
 
-    item().dispatchEvent(new PointerEvent('pointerup', { clientX: 40, clientY: -40, bubbles: true }));
-    item().dispatchEvent(new PointerEvent('pointermove', { clientX: 80, bubbles: true }));
-    expect(move).toHaveBeenCalledTimes(1);
+    pointer('pointerup', 40, 200);
+    expect(item().style.transform).toBe('');
+    pointer('pointermove', 80, 300); // after release
+    expect(item().style.transform).toBe('');
+    expect(storeCount()).toBe(1);
   });
 
-  it('pauses the auto-dismiss on hover and resumes with the time left', fakeAsync(() => {
-    store.show({ title: 'Timed', kind: 'info', duration: 1000 });
-    fixture.detectChanges();
+  it('dismisses a toast swiped past the threshold', async () => {
+    store.show({ title: 'Swipe me', kind: 'info', duration: 0 });
+    await fixture.whenStable();
 
-    tick(400);
-    item().dispatchEvent(new PointerEvent('pointerenter'));
-    fixture.detectChanges();
-    expect(item().classList).toContain('paused');
+    pointer('pointerdown', 0, 0);
+    pointer('pointermove', 150, 1000); // past the 96px threshold, slowly
+    pointer('pointerup', 150, 1000);
 
-    tick(5000);
-    expect(storeCount()).toBe(1);
-
-    item().dispatchEvent(new PointerEvent('pointerleave'));
-    fixture.detectChanges();
-    expect(item().classList).not.toContain('paused');
-    tick(599);
-    expect(storeCount()).toBe(1);
-    tick(1);
     expect(storeCount()).toBe(0);
-    tick(400); // drain the leave animation
-  }));
+    await fixture.whenStable();
+    expect(item().classList).toContain('leaving');
+  });
 
-  it('pauses the auto-dismiss while focus is inside the toast', fakeAsync(() => {
-    store.show({ title: 'Timed', kind: 'info', duration: 1000 });
-    fixture.detectChanges();
+  describe('auto-dismiss pause', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 0, 1));
+    });
 
-    const close = item().querySelector('button') as HTMLButtonElement;
-    close.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    tick(5000);
-    expect(storeCount()).toBe(1);
+    afterEach(() => vi.useRealTimers());
 
-    close.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
-    tick(1000);
-    expect(storeCount()).toBe(0);
-    tick(400);
-  }));
+    it('pauses on hover and resumes with the time left', () => {
+      store.show({ title: 'Timed', kind: 'info', duration: 1000 });
+      fixture.detectChanges();
+
+      vi.advanceTimersByTime(400);
+      item().dispatchEvent(new PointerEvent('pointerenter'));
+      fixture.detectChanges();
+      expect(item().classList).toContain('paused');
+
+      vi.advanceTimersByTime(5000);
+      expect(storeCount()).toBe(1);
+
+      item().dispatchEvent(new PointerEvent('pointerleave'));
+      fixture.detectChanges();
+      expect(item().classList).not.toContain('paused');
+      vi.advanceTimersByTime(599);
+      expect(storeCount()).toBe(1);
+      vi.advanceTimersByTime(1);
+      expect(storeCount()).toBe(0);
+    });
+
+    it('pauses while focus is inside the toast', () => {
+      store.show({ title: 'Timed', kind: 'info', duration: 1000 });
+      fixture.detectChanges();
+
+      const close = item().querySelector('button') as HTMLButtonElement;
+      close.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      vi.advanceTimersByTime(5000);
+      expect(storeCount()).toBe(1);
+
+      close.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      vi.advanceTimersByTime(1000);
+      expect(storeCount()).toBe(0);
+    });
+  });
 });

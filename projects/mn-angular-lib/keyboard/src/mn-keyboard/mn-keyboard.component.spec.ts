@@ -1,221 +1,251 @@
-import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {MnKeyboard} from './mn-keyboard.component';
+import { Component, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { MnBottomSheet } from 'mn-angular-lib/bottom-sheet';
+import { MnKeyboard } from './mn-keyboard.component';
+import { MnKeyboardLayout, MnKeyboardPresentation } from './mn-keyboard.types';
 
 /**
- * Tests for {@link MnKeyboard}.
- *
- * The behaviour worth pinning is that it is *controlled*: it reports what the text
- * should become and never assumes it owns the field, because on a kiosk the same
- * value is also written by a barcode scanner. The layout switch and the length cap
- * are the other two things a consumer relies on.
+ * Host that binds the keyboard the way a kiosk page does: it owns the text and records every
+ * output, but does not feed a reported value back unless the test does, because the keyboard is
+ * controlled and must never assume it owns the field.
  */
+@Component({
+  standalone: true,
+  imports: [MnKeyboard],
+  template: `<mn-keyboard
+    [value]="value()"
+    [layout]="layout()"
+    [presentation]="presentation()"
+    [uppercase]="uppercase()"
+    [allowSpace]="allowSpace()"
+    [submitDisabled]="submitDisabled()"
+    [maxLength]="maxLength()"
+    (valueChange)="values.push($event)"
+    (uppercaseChange)="shifts.push($event)"
+    (submitted)="submits.push($event)"
+    (dismissed)="dismissals = dismissals + 1"
+  />`,
+})
+class HostComponent {
+  /** The text the keyboard edits. */
+  readonly value = signal('');
+  /** Which key set is shown. */
+  readonly layout = signal<MnKeyboardLayout>('alphanumeric');
+  /** Inline block or bottom sheet. */
+  readonly presentation = signal<MnKeyboardPresentation>('inline');
+  /** Whether the letters are upper-cased. */
+  readonly uppercase = signal(false);
+  /** Whether the space key may show. */
+  readonly allowSpace = signal(true);
+  /** Whether the submit key is disabled. */
+  readonly submitDisabled = signal(false);
+  /** Length cap, or null for none. */
+  readonly maxLength = signal<number | null>(null);
+  /** Every reported value, in order. */
+  readonly values: string[] = [];
+  /** Every reported shift state, in order. */
+  readonly shifts: boolean[] = [];
+  /** Every submitted value, in order. */
+  readonly submits: string[] = [];
+  /** How often a dismissal was reported. */
+  dismissals = 0;
+}
+
 describe('MnKeyboard', () => {
-  let fixture: ComponentFixture<MnKeyboard>;
-  let component: MnKeyboard;
+  let fixture: ComponentFixture<HostComponent>;
+  let host: HostComponent;
 
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({imports: [MnKeyboard]}).compileComponents();
-    fixture = TestBed.createComponent(MnKeyboard);
-    component = fixture.componentInstance;
-    fixture.detectChanges();
-  });
+  /** Every rendered key button. */
+  const keys = (): HTMLButtonElement[] =>
+    Array.from(fixture.nativeElement.querySelectorAll('button.mn-keyboard-key'));
 
-  /** Collects every value the component emits. */
-  const emissions = (): string[] => {
-    const seen: string[] = [];
-    component.valueChange.subscribe((value) => seen.push(value));
-    return seen;
+  /** The text of each character key row, top to bottom (shift excluded). */
+  const rows = (): string[] =>
+    Array.from(
+      fixture.nativeElement.querySelectorAll('.mn-keyboard-keys > div:not(.mn-keyboard-accents)'),
+    )
+      .slice(0, -1)
+      .map((row) =>
+        Array.from((row as HTMLElement).querySelectorAll('button:not(.mn-keyboard-key-shift)'))
+          .map((b) => b.textContent!.trim())
+          .join(''),
+      );
+
+  /** The key whose visible text is `text`. */
+  const key = (text: string): HTMLButtonElement => {
+    const found = keys().find((b) => b.textContent!.trim() === text);
+    if (!found) throw new Error(`no key "${text}"`);
+    return found;
   };
 
-  it('creates', () => {
-    expect(component).toBeTruthy();
+  /** The first key carrying the given modifier class. */
+  const byClass = (cls: string): HTMLButtonElement | null =>
+    fixture.nativeElement.querySelector(`.mn-keyboard-key-${cls}`);
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [HostComponent] }).compileComponents();
+    fixture = TestBed.createComponent(HostComponent);
+    host = fixture.componentInstance;
+    await fixture.whenStable();
   });
 
-  it('appends a pressed key to the current value', () => {
-    const seen = emissions();
-    component.value = 'ab';
+  it('appends a pressed key to the current value', async () => {
+    host.value.set('ab');
+    await fixture.whenStable();
 
-    component.press('c');
+    key('c').click();
 
-    expect(seen).toEqual(['abc']);
+    expect(host.values).toEqual(['abc']);
   });
 
-  it('removes the last character on backspace', () => {
-    const seen = emissions();
-    component.value = 'abc';
+  it('removes the last character on backspace and empties the value on clear', async () => {
+    host.value.set('abc');
+    await fixture.whenStable();
 
-    component.backspace();
+    key('⌫').click();
+    host.value.set('ab');
+    await fixture.whenStable();
+    key('⨯').click();
 
-    expect(seen).toEqual(['ab']);
+    expect(host.values).toEqual(['ab', '']);
   });
 
-  it('empties the value on clear', () => {
-    const seen = emissions();
-    component.value = 'abc';
+  it('types a space from the space key', async () => {
+    host.value.set('a');
+    await fixture.whenStable();
 
-    component.clear();
+    key('␣').click();
 
-    expect(seen).toEqual(['']);
+    expect(host.values).toEqual(['a ']);
   });
 
   it('does not emit when nothing would change', () => {
-    const seen = emissions();
-    component.value = '';
+    key('⌫').click();
+    key('⨯').click();
 
-    component.backspace();
-    component.clear();
-
-    expect(seen).toEqual([]);
+    expect(host.values).toEqual([]);
   });
 
-  it('clamps to maxLength so a scanner burst cannot overrun the field', () => {
-    const seen = emissions();
-    component.maxLength = 3;
-    component.value = 'abc';
+  it('clamps to maxLength so a scanner burst cannot overrun the field', async () => {
+    host.maxLength.set(3);
+    host.value.set('abc');
+    await fixture.whenStable();
 
-    component.press('d');
+    key('d').click();
 
-    expect(seen).toEqual([]);
+    expect(host.values).toEqual([]);
   });
 
   it('renders a digit row above the letters for the alphanumeric layout', () => {
-    component.layout = 'alphanumeric';
-
-    expect(component.rows[0]).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
-    expect(component.rows.length).toBe(4);
+    expect(rows()).toEqual(['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm']);
   });
 
-  it('drops the digit row for the alpha layout', () => {
-    component.layout = 'alpha';
+  it('drops the digit row for the alpha layout', async () => {
+    host.layout.set('alpha');
+    await fixture.whenStable();
 
-    expect(component.rows[0][0]).toBe('q');
-    expect(component.rows.length).toBe(3);
+    expect(rows()).toEqual(['qwertyuiop', 'asdfghjkl', 'zxcvbnm']);
   });
 
-  it('renders a phone pad for the numeric layout, with no space key', () => {
-    component.layout = 'numeric';
+  it('renders a phone pad for the numeric layout, with no space or text-only keys', async () => {
+    host.layout.set('numeric');
+    await fixture.whenStable();
 
-    expect(component.rows[0]).toEqual(['1', '2', '3']);
-    expect(component.spaceVisible).toBeFalse();
+    expect(rows()).toEqual(['123', '456', '789', '0']);
+    expect(byClass('space')).toBeNull();
+    expect(byClass('shift')).toBeNull();
+    expect(byClass('symbol')).toBeNull();
+    expect(byClass('accents')).toBeNull();
   });
 
-  it('upper-cases the letters when asked', () => {
-    component.layout = 'alpha';
-    component.uppercase = true;
+  it('upper-cases the letters when asked, and types the case that is displayed', async () => {
+    host.layout.set('alpha');
+    host.uppercase.set(true);
+    await fixture.whenStable();
 
-    expect(component.rows[0][0]).toBe('Q');
+    expect(rows()[0]).toBe('QWERTYUIOP');
+    key('Q').click();
+    expect(host.values).toEqual(['Q']);
   });
 
-  it('types the case that is displayed', () => {
-    const seen = emissions();
-    component.uppercase = true;
+  it('hides the space key when the host forbids spaces', async () => {
+    host.allowSpace.set(false);
+    await fixture.whenStable();
 
-    component.press(component.rows[1][0]);
-
-    expect(seen).toEqual(['Q']);
+    expect(byClass('space')).toBeNull();
   });
 
-  it('hides the space key when the host forbids spaces', () => {
-    component.allowSpace = false;
+  it('reports a submit press with the current value', async () => {
+    host.value.set('ada');
+    await fixture.whenStable();
 
-    expect(component.spaceVisible).toBeFalse();
+    byClass('submit')!.click();
+
+    expect(host.submits).toEqual(['ada']);
   });
 
-  it('reports a submit press with the current value', () => {
-    const seen: string[] = [];
-    component.submitted.subscribe((value) => seen.push(value));
-    component.value = 'ada';
+  it('disables the submit key and ignores it while submitting is disabled', async () => {
+    host.submitDisabled.set(true);
+    await fixture.whenStable();
 
-    component.submit();
+    const submit = byClass('submit')!;
+    expect(submit.disabled).toBe(true);
+    submit.click();
 
-    expect(seen).toEqual(['ada']);
+    expect(host.submits).toEqual([]);
   });
 
-  it('ignores a submit press while submitting is disabled', () => {
-    const seen: string[] = [];
-    component.submitted.subscribe((value) => seen.push(value));
-    component.submitDisabled = true;
+  it('reports a dismissal of the sheet so its host can close it', async () => {
+    host.presentation.set('sheet');
+    await fixture.whenStable();
 
-    component.submit();
+    fixture.debugElement.query(By.directive(MnBottomSheet)).triggerEventHandler('dismiss');
 
-    expect(seen).toEqual([]);
+    expect(host.dismissals).toBe(1);
   });
 
-  it('reports a dismissal so a sheet host can close itself', () => {
-    let dismissed = 0;
-    component.dismissed.subscribe(() => (dismissed += 1));
-
-    component.onDismiss();
-
-    expect(dismissed).toBe(1);
-  });
-
-  it('flips uppercase from the shift key and reports it', () => {
-    const seen: boolean[] = [];
-    component.uppercaseChange.subscribe((value) => seen.push(value));
-
-    component.toggleShift();
-    component.toggleShift();
-
-    expect(seen).toEqual([true, false]);
-    expect(component.uppercase).toBeFalse();
-  });
-
-  it('renders a shift key that upper-cases the letters when clicked', () => {
-    const shift: HTMLButtonElement = fixture.nativeElement.querySelector('.mn-keyboard-key-shift');
+  it('flips the letters from the shift key and reports each flip', async () => {
+    const shift = byClass('shift')!;
 
     shift.click();
-    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(shift.getAttribute('aria-pressed')).toBe('true');
+    expect(rows()[1]).toBe('QWERTYUIOP');
 
-    expect(component.uppercase).toBeTrue();
-    expect(fixture.nativeElement.textContent).toContain('Q');
+    shift.click();
+    await fixture.whenStable();
+    expect(rows()[1]).toBe('qwertyuiop');
+    expect(host.shifts).toEqual([true, false]);
   });
 
-  it('types an apostrophe and a hyphen', () => {
-    const seen = emissions();
-    expect(component.symbolKeys).toEqual(["'", '-']);
-    component.value = 'O';
+  it('types an apostrophe and a hyphen', async () => {
+    host.value.set('O');
+    await fixture.whenStable();
 
-    component.press("'");
+    key("'").click();
+    host.value.set('a');
+    await fixture.whenStable();
+    key('-').click();
 
-    expect(seen).toEqual(["O'"]);
+    expect(host.values).toEqual(["O'", 'a-']);
   });
 
-  it('keeps the accent page closed until asked, then offers all 21 accents', () => {
-    const q = (): HTMLElement[] => Array.from(fixture.nativeElement.querySelectorAll('.mn-keyboard-key-accent'));
-    expect(q().length).toBe(0);
+  it('keeps the accent page closed until asked, then offers all 21 accents', async () => {
+    const accents = (): string =>
+      Array.from(fixture.nativeElement.querySelectorAll('.mn-keyboard-key-accent'))
+        .map((b) => (b as HTMLElement).textContent!.trim())
+        .join('');
+    expect(accents()).toBe('');
 
-    (fixture.nativeElement.querySelector('.mn-keyboard-key-accents') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    byClass('accents')!.click();
+    await fixture.whenStable();
 
-    expect(q().map((b) => b.textContent!.trim()).join('')).toBe('éèëêáàäâóòöôúùüûíìïîç');
-  });
+    expect(byClass('accents')!.getAttribute('aria-pressed')).toBe('true');
+    expect(accents()).toBe('éèëêáàäâóòöôúùüûíìïîç');
 
-  it('upper-cases the accents with shift', () => {
-    component.uppercase = true;
-
-    expect(component.accentRows[0][0]).toBe('É');
-    expect(component.accentRows[2][6]).toBe('Ç');
-  });
-
-  it('offers no text-only keys on the numeric pad', () => {
-    fixture.componentRef.setInput('layout', 'numeric');
-    fixture.detectChanges();
-
-    expect(component.textual).toBeFalse();
-    expect(fixture.nativeElement.querySelector('.mn-keyboard-key-shift')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.mn-keyboard-key-symbol')).toBeNull();
-  });
-
-  it('hands out the same rows on every check while shift and layout stay put', () => {
-    component.uppercase = true;
-
-    expect(component.rows).toBe(component.rows);
-    expect(component.accentRows).toBe(component.accentRows);
-    expect(component.rows[0][0]).toBe('1');
-    expect(component.rows[1][0]).toBe('Q');
-
-    component.uppercase = false;
-    expect(component.rows[1][0]).toBe('q');
+    host.uppercase.set(true);
+    await fixture.whenStable();
+    expect(accents()).toBe('ÉÈËÊÁÀÄÂÓÒÖÔÚÙÜÛÍÌÏÎÇ');
   });
 });

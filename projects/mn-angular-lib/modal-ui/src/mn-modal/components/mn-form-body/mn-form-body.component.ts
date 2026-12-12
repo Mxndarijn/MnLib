@@ -844,6 +844,16 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
       // required-state and cross-field errors that the template reads.
       this.cdr.markForCheck();
     });
+
+    // An async validator settles after the value changed (PENDING -> VALID / INVALID) with no
+    // value change of its own: without this, the submit button (and a hybrid confirmation's
+    // confirm button, which follows formStatusChange) would keep the state it had while pending.
+    this.valueChangesSubscription.add(
+      this.form.statusChanges.subscribe((status) => {
+        this.formStatusChange.emit(status);
+        this.cdr.markForCheck();
+      }),
+    );
   }
 
   private previousFormValue: Partial<TModel> = {};
@@ -902,7 +912,9 @@ export class MnFormBodyComponent<TModel = unknown, TResult = TModel>
     // Run cross-field validators before submit
     this.runFormValidators();
 
-    if (this.form.invalid || this.isSubmitting || this.hasFormErrors) {
+    // A pending form has not been checked yet (an async validator is still running): submitting
+    // it would hand onComplete a value that may yet turn out invalid.
+    if (this.form.invalid || this.form.pending || this.isSubmitting || this.hasFormErrors) {
       this.form.markAllAsTouched();
       return;
     }

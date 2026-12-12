@@ -1,892 +1,410 @@
-import {ComponentFixture, fakeAsync, TestBed, tick} from '@angular/core/testing';
-import {AbstractControl, AsyncValidatorFn, ValidationErrors, Validators} from '@angular/forms';
-import {HttpClientTestingModule} from '@angular/common/http/testing';
-import {By} from '@angular/platform-browser';
-import {map, Observable, of, timer} from 'rxjs';
-import {ModalBuilder} from 'mn-angular-lib';
-import {MnFileInput} from 'mn-angular-lib';
+import { AbstractControl, AsyncValidatorFn, ValidationErrors, Validators } from '@angular/forms';
+import { map, Observable, of, timer } from 'rxjs';
+import { TestBed } from '@angular/core/testing';
+import { HttpClientTestingModule } from '@angular/common/http/testing';
 import {
   FieldKind,
-  FileFieldConfig,
-  FormModalConfig,
-  MnFormBodyComponent,
-  MnModalRef,
-  MnWizardBodyComponent,
-  ModalStepId,
-  TextFieldConfig,
+  MnConfirmationBodyComponent,
+  ModalBuilder,
   WizardBeforeCompleteValidator,
   WizardFlowMode,
-  WizardModalConfig,
-  WizardResult,
 } from 'mn-angular-lib';
+import { BodyHarness, createModalRef, renderForm, renderWizard } from './testing/modal-body-harness';
 
-function createMockModalRef(): MnModalRef {
-  return {
-    close: jasmine.createSpy('close'),
-    dismiss: jasmine.createSpy('dismiss'),
-    afterClosed$: {
-      subscribe: () => {
-      }
-    } as unknown as MnModalRef['afterClosed$'],
-    update: jasmine.createSpy('update'),
-  } as unknown as MnModalRef;
+/** Waits `ms` milliseconds of real time. */
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// =============================================================
-// Feature 1: Field-Level Async Validators
-// =============================================================
 describe('Feature 1: Field-Level Async Validators', () => {
-  let component: MnFormBodyComponent;
-  let fixture: ComponentFixture<MnFormBodyComponent>;
-  let mockModalRef: MnModalRef;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [MnFormBodyComponent, HttpClientTestingModule],
-    }).compileComponents();
-  });
-
-  function setup<TModel, TResult = TModel>(config: Readonly<FormModalConfig<TModel, TResult>>) {
-    fixture = TestBed.createComponent(MnFormBodyComponent);
-    component = fixture.componentInstance;
-    mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = mockModalRef;
-    fixture.detectChanges();
-  }
-
-  function usernameAsyncValidator(): AsyncValidatorFn {
+  /** Answers after 10 ms that the name "taken" is not available. */
+  function usernameAvailable(calls: string[] = []): AsyncValidatorFn {
     return (control: AbstractControl): Observable<ValidationErrors | null> => {
+      calls.push(control.value as string);
       if (!control.value) return of(null);
       const taken = control.value === 'taken';
-      return timer(10).pipe(map(() => taken ? { usernameTaken: true } : null));
+      return timer(10).pipe(map(() => (taken ? { usernameTaken: true } : null)));
     };
   }
 
-  it('should register async validators on form controls', () => {
-    type Model = { username: string; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'username',
-        label: 'Username',
-        asyncValidators: [usernameAsyncValidator()],
-      })
-      .build();
-
-    setup(config);
-
-    const control = component.form.get('username')!;
-    expect(control.asyncValidator).toBeTruthy();
-  });
-
-  it('should mark control as PENDING while async validator runs', fakeAsync(() => {
-    type Model = { username: string; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'username',
-        label: 'Username',
-        asyncValidators: [usernameAsyncValidator()],
-      })
-      .build();
-
-    setup(config);
-
-    const control = component.form.get('username')!;
-    control.setValue('taken');
-
-    expect(control.status).toBe('PENDING');
-
-    tick(20);
-
-    expect(control.status).toBe('INVALID');
-    expect(control.errors).toEqual({ usernameTaken: true });
-  }));
-
-  it('should validate as VALID when async validator passes', fakeAsync(() => {
-    type Model = { username: string; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'username',
-        label: 'Username',
-        asyncValidators: [usernameAsyncValidator()],
-      })
-      .build();
-
-    setup(config);
-
-    const control = component.form.get('username')!;
-    control.setValue('available');
-    tick(20);
-
-    expect(control.status).toBe('VALID');
-    expect(control.errors).toBeNull();
-  }));
-
-  it('should combine sync and async validators', fakeAsync(() => {
-    type Model = { username: string; }
-    const config = ModalBuilder.form<Model>()
+  /** A form with one username field checked by {@link usernameAvailable}. */
+  function usernameForm(asyncValidator: AsyncValidatorFn, handle = vi.fn()) {
+    return ModalBuilder.form<{ username: string }>()
       .field({
         kind: FieldKind.TEXT,
         key: 'username',
         label: 'Username',
         validators: [Validators.required, Validators.minLength(3)],
-        asyncValidators: [usernameAsyncValidator()],
+        asyncValidators: [asyncValidator],
       })
+      .onComplete({ handle })
       .build();
-
-    setup(config);
-
-    const control = component.form.get('username')!;
-
-    // Sync validator fails first (empty)
-    control.setValue('');
-    tick(20);
-    expect(control.hasError('required')).toBeTrue();
-
-    // Sync validator fails (too short)
-    control.setValue('ab');
-    tick(20);
-    expect(control.hasError('minlength')).toBeTrue();
-
-    // Sync passes, async fails
-    control.setValue('taken');
-    tick(20);
-    expect(control.hasError('usernameTaken')).toBeTrue();
-
-    // Both pass
-    control.setValue('available');
-    tick(20);
-    expect(control.valid).toBeTrue();
-  }));
-
-  it('should block form submit when async validator marks field invalid', fakeAsync(() => {
-    type Model = { username: string; }
-    const handler = { handle: jasmine.createSpy('handle') };
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'username',
-        label: 'Username',
-        asyncValidators: [usernameAsyncValidator()],
-      })
-      .onComplete(handler)
-      .build();
-
-    setup(config);
-
-    component.form.get('username')!.setValue('taken');
-    tick(20); // let async validator complete — marks INVALID
-
-    component.submit();
-    tick(0);
-
-    expect(component.form.get('username')!.status).toBe('INVALID');
-    expect(handler.handle).not.toHaveBeenCalled();
-  }));
-
-  it('should support async validators on multiple field types', fakeAsync(() => {
-    type Model = { email: string; code: number; }
-    const asyncVal: AsyncValidatorFn = (ctrl) =>
-      timer(10).pipe(map(() => ctrl.value === 'bad' || ctrl.value === 99 ? { invalid: true } : null));
-
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'email',
-        label: 'Email',
-        asyncValidators: [asyncVal],
-      })
-      .field({
-        kind: FieldKind.NUMBER,
-        key: 'code',
-        label: 'Code',
-        asyncValidators: [asyncVal],
-      })
-      .build();
-
-    setup(config);
-
-    component.form.get('email')!.setValue('bad');
-    component.form.get('code')!.setValue(99);
-    tick(20);
-
-    expect(component.form.get('email')!.hasError('invalid')).toBeTrue();
-    expect(component.form.get('code')!.hasError('invalid')).toBeTrue();
-  }));
-});
-
-// =============================================================
-// Feature 2: Cross-Step Validation in Wizard (onBeforeComplete)
-// =============================================================
-describe('Feature 2: Cross-Step Validation (onBeforeComplete)', () => {
-  let component: MnWizardBodyComponent;
-  let fixture: ComponentFixture<MnWizardBodyComponent>;
-  let mockModalRef: MnModalRef;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [MnWizardBodyComponent, HttpClientTestingModule],
-    }).compileComponents();
-  });
-
-  function setup(config: WizardModalConfig) {
-    fixture = TestBed.createComponent(MnWizardBodyComponent);
-    component = fixture.componentInstance;
-    mockModalRef = createMockModalRef();
-    component.config = config;
-    component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
-    fixture.detectChanges();
   }
 
-  it('should block completion when onBeforeComplete returns errors', async () => {
-    const validator: WizardBeforeCompleteValidator = async () => ({
-      dateRange: 'End date must be after start date',
+  it('keeps submit disabled while the check runs and once it reports the name taken', async () => {
+    const handle = vi.fn();
+    const form = await renderForm(usernameForm(usernameAvailable(), handle));
+
+    await form.type('Username', 'taken');
+    expect(form.submitButton().disabled).toBe(true);
+
+    await wait(30);
+    await form.settle();
+    await form.submit();
+
+    expect(form.submitButton().disabled).toBe(true);
+    expect(handle).not.toHaveBeenCalled();
+  });
+
+  it('only runs the async check once the sync validators pass, then submits', async () => {
+    const calls: string[] = [];
+    const handle = vi.fn().mockResolvedValue(undefined);
+    const form = await renderForm(usernameForm(usernameAvailable(calls), handle));
+
+    await form.type('Username', 'ab');
+    expect(calls).not.toContain('ab');
+
+    await form.type('Username', 'available');
+    await wait(30);
+    await form.settle();
+    expect(calls).toContain('available');
+    expect(form.submitButton().disabled).toBe(false);
+
+    form.submitButton().click();
+    await form.settle();
+    expect(handle).toHaveBeenCalledWith(expect.objectContaining({ username: 'available' }));
+  });
+
+  it('enables a hybrid confirmation once the async check passes', async () => {
+    TestBed.configureTestingModule({
+      imports: [MnConfirmationBodyComponent, HttpClientTestingModule],
     });
+    const fixture = TestBed.createComponent(MnConfirmationBodyComponent);
+    fixture.componentRef.setInput(
+      'config',
+      ModalBuilder.confirmation()
+        .message('Rename?')
+        .field({
+          kind: FieldKind.TEXT,
+          key: 'username',
+          label: 'Username',
+          asyncValidators: [usernameAvailable()],
+        })
+        .build(),
+    );
+    fixture.componentRef.setInput('modalRef', createModalRef());
+    const body = new BodyHarness(fixture, createModalRef());
+    await body.settle();
+    const confirm = (): HTMLButtonElement => {
+      const buttons = body.root.querySelectorAll<HTMLButtonElement>('button[mnButton]');
+      return buttons[buttons.length - 1];
+    };
 
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('Start'))
-      .onBeforeComplete([validator])
-      .build();
+    await body.type('Username', 'available');
+    await wait(30);
+    await body.settle();
 
-    setup(config);
-
-    await component.complete();
-
-    expect(mockModalRef.close).not.toHaveBeenCalled();
-    expect(component.wizardErrors['dateRange']).toBe('End date must be after start date');
-    expect(component.isCompleting).toBeFalse();
+    expect(confirm().disabled).toBe(false);
   });
+});
 
-  it('should allow completion when onBeforeComplete returns null', async () => {
-    const validator: WizardBeforeCompleteValidator = async () => null;
-    const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve()) };
-
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('OK'))
-      .onBeforeComplete([validator])
-      .onComplete(handler)
-      .build();
-
-    setup(config);
-
-    await component.complete();
-
-    expect(handler.handle).toHaveBeenCalled();
-    expect(mockModalRef.close).toHaveBeenCalled();
-  });
-
-  it('should run multiple onBeforeComplete validators and aggregate errors', async () => {
+describe('Feature 2: Cross-Step Validation (onBeforeComplete)', () => {
+  it('shows every onBeforeComplete error and keeps the wizard open', async () => {
     const v1: WizardBeforeCompleteValidator = async () => ({ err1: 'Error 1' });
-    const v2: WizardBeforeCompleteValidator = async () => ({ err2: 'Error 2' });
+    const v2: WizardBeforeCompleteValidator = async () => ({ err2: 'End must be after start' });
+    const wizard = await renderWizard(
+      ModalBuilder.wizard()
+        .addStep('Step 1', (s) => s.body('X'))
+        .onBeforeComplete([v1, v2])
+        .build(),
+    );
 
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('X'))
-      .onBeforeComplete([v1, v2])
-      .build();
+    await wizard.complete();
 
-    setup(config);
-
-    await component.complete();
-
-    expect(component.wizardErrors['err1']).toBe('Error 1');
-    expect(component.wizardErrors['err2']).toBe('Error 2');
-    expect(mockModalRef.close).not.toHaveBeenCalled();
+    expect(wizard.errors()).toEqual(['Error 1', 'End must be after start']);
+    expect(wizard.modalRef.close).not.toHaveBeenCalled();
+    expect(wizard.primary().disabled).toBe(false);
   });
 
-  it('should pass aggregated payload to onBeforeComplete validators', async () => {
-    const validatorSpy = jasmine.createSpy('validator').and.returnValue(Promise.resolve(null));
-    const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve()) };
+  it('hands the validators the step data and completes when they pass', async () => {
+    const validator = vi.fn().mockResolvedValue(null);
+    const handle = vi.fn().mockResolvedValue(undefined);
+    const wizard = await renderWizard(
+      ModalBuilder.wizard()
+        .addStep(
+          'Step 1',
+          (s) => {
+            s.field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' });
+          },
+          'step1',
+        )
+        .onBeforeComplete([validator])
+        .onComplete({ handle })
+        .build(),
+    );
 
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => {
-        s.field({ kind: FieldKind.TEXT, key: 'name', label: 'Name' });
-      }, 'step1')
-      .onBeforeComplete([validatorSpy])
-      .onComplete(handler)
-      .build();
+    await wizard.type('Name', 'Ann');
+    await wizard.complete();
 
-    setup(config);
-
-    await component.complete();
-
-    expect(validatorSpy).toHaveBeenCalledWith(jasmine.any(Object));
-  });
-
-  it('should store onBeforeComplete in builder config', () => {
-    const v: WizardBeforeCompleteValidator = async () => null;
-    const config = ModalBuilder.wizard()
-      .addStep('S', (s) => s.body(''))
-      .onBeforeComplete([v])
-      .build();
-
-    expect(config.onBeforeComplete).toBeDefined();
-    expect(config.onBeforeComplete!.length).toBe(1);
+    expect(validator).toHaveBeenCalledWith({ step1: { name: 'Ann' } });
+    expect(wizard.errors()).toEqual([]);
+    expect(handle).toHaveBeenCalled();
+    expect(wizard.modalRef.close).toHaveBeenCalled();
   });
 });
 
-// =============================================================
-// Feature 3: Dynamic Step Visibility in Wizard
-// =============================================================
 describe('Feature 3: Dynamic Step Visibility in Wizard', () => {
-  let component: MnWizardBodyComponent;
-  let fixture: ComponentFixture<MnWizardBodyComponent>;
-  let mockModalRef: MnModalRef;
+  it('leaves a hidden step out of the progress bar and skips it on Next', async () => {
+    const wizard = await renderWizard(
+      ModalBuilder.wizard()
+        .addStep('Step 1', (s) => s.body('A'))
+        .addStep('Hidden', (s) => {
+          s.body('B').visible(() => false);
+        })
+        .addStep('Step 3', (s) => s.body('C'))
+        .build(),
+    );
 
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [MnWizardBodyComponent, HttpClientTestingModule],
-    }).compileComponents();
+    expect(wizard.stepLabels()).toEqual(['Step 1', 'Step 3']);
+
+    await wizard.next();
+
+    expect(wizard.currentStep()).toBe('Step 3');
   });
 
-  function setup(config: WizardModalConfig) {
-    fixture = TestBed.createComponent(MnWizardBodyComponent);
-    component = fixture.componentInstance;
-    mockModalRef = createMockModalRef();
-    component.config = config;
-    component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
-    fixture.detectChanges();
-  }
+  it('offers Complete on a step when every later step is hidden', async () => {
+    const wizard = await renderWizard(
+      ModalBuilder.wizard()
+        .addStep('Step 1', (s) => s.body('A'))
+        .addStep('Hidden', (s) => {
+          s.body('B').visible(() => false);
+        })
+        .build(),
+    );
 
-  it('should filter out hidden steps from visibleSteps', () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Hidden', (s) => {
-        s.body('B').visible(() => false);
-      })
-      .addStep('Step 3', (s) => s.body('C'))
-      .build();
-
-    setup(config);
-
-    expect(component.visibleSteps.length).toBe(2);
-    expect(component.visibleSteps[0].title).toBe('Step 1');
-    expect(component.visibleSteps[1].title).toBe('Step 3');
+    expect(wizard.primary().textContent!.trim()).toBe('Complete');
   });
 
-  it('should skip hidden steps during navigation', async () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Hidden', (s) => {
-        s.body('B').visible(() => false);
-      })
-      .addStep('Step 3', (s) => s.body('C'))
-      .build();
+  it('shows a conditional step once the data it depends on matches', async () => {
+    const wizard = await renderWizard(
+      ModalBuilder.wizard()
+        .addStep('Plan', (s) => {
+          s.field({ kind: FieldKind.TEXT, key: 'plan', label: 'Plan name' });
+        })
+        .addStep('Premium', (s) => {
+          s.body('Extras').visible((data) => data['step-0']?.['plan'] === 'premium');
+        })
+        .addStep('Done', (s) => s.body('Bye'))
+        .build(),
+    );
+    expect(wizard.stepLabels()).toEqual(['Plan', 'Done']);
 
-    setup(config);
+    await wizard.type('Plan name', 'premium');
+    expect(wizard.stepLabels()).toEqual(['Plan', 'Premium', 'Done']);
 
-    await component.next();
-
-    // Should skip 'Hidden' and go to Step 3
-    expect(component.currentStepId).toBe('step-2');
-  });
-
-  it('should treat step as last when subsequent steps are hidden', () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Hidden', (s) => {
-        s.body('B').visible(() => false);
-      })
-      .build();
-
-    setup(config);
-
-    // Step 1 is the only visible step, so it's the last
-    expect(component.isLastStep).toBeTrue();
-  });
-
-  it('should show all steps when no visible condition is set', () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Step 2', (s) => s.body('B'))
-      .build();
-
-    setup(config);
-
-    expect(component.visibleSteps.length).toBe(2);
-  });
-
-  it('should support visible condition on StepBuilder', () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Conditional', (s) => {
-        s.body('B').visible((data) => data['step-0']?.['plan'] === 'premium');
-      })
-      .build();
-
-    expect(config.steps[1].visible).toBeDefined();
-  });
-
-  it('isStepVisible should return true when no visible condition', () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('A'))
-      .build();
-
-    setup(config);
-
-    expect(component.isStepVisible(config.steps[0])).toBeTrue();
+    await wizard.next();
+    expect(wizard.currentStep()).toBe('Premium');
   });
 });
 
-// =============================================================
-// Feature 4: WizardFlowMode.FREE
-// =============================================================
 describe('Feature 4: WizardFlowMode.FREE', () => {
-  let component: MnWizardBodyComponent;
-  let fixture: ComponentFixture<MnWizardBodyComponent>;
-  let mockModalRef: MnModalRef;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [MnWizardBodyComponent, HttpClientTestingModule],
-    }).compileComponents();
-  });
-
-  function setup(config: WizardModalConfig) {
-    fixture = TestBed.createComponent(MnWizardBodyComponent);
-    component = fixture.componentInstance;
-    mockModalRef = createMockModalRef();
-    component.config = config;
-    component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
-    fixture.detectChanges();
+  /** A three-step wizard in `flow`, reporting step changes to `handle`. */
+  function threeSteps(flow: WizardFlowMode, handle = vi.fn().mockResolvedValue(undefined)) {
+    return ModalBuilder.wizard()
+      .flow(flow)
+      .addStep('Step 1', (s) => s.body('A'))
+      .addStep('Step 2', (s) => s.body('B'))
+      .addStep('Step 3', (s) => s.body('C'))
+      .onStepChange({ handle })
+      .build();
   }
 
-  it('should report isFreeFlow as true when flow is FREE', () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.FREE)
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Step 2', (s) => s.body('B'))
-      .build();
+  it('jumps to a step clicked in the progress bar and reports a direct step change', async () => {
+    const handle = vi.fn().mockResolvedValue(undefined);
+    const wizard = await renderWizard(threeSteps(WizardFlowMode.FREE, handle));
 
-    setup(config);
+    await wizard.jumpTo('Step 3');
+    expect(wizard.currentStep()).toBe('Step 3');
+    expect(handle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        previousStepId: 'step-0',
+        currentStepId: 'step-2',
+        direction: 'direct',
+      }),
+    );
 
-    expect(component.isFreeFlow).toBeTrue();
+    await wizard.jumpTo('Step 1');
+    expect(wizard.currentStep()).toBe('Step 1');
   });
 
-  it('should report isFreeFlow as false when flow is LINEAR', () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.LINEAR)
-      .addStep('Step 1', (s) => s.body('A'))
-      .build();
+  it('marks a jumped-to step as visited once the user moves on from it', async () => {
+    const wizard = await renderWizard(threeSteps(WizardFlowMode.FREE));
 
-    setup(config);
+    await wizard.jumpTo('Step 3');
+    await wizard.jumpTo('Step 1');
 
-    expect(component.isFreeFlow).toBeFalse();
+    const circles = wizard.indicators().map((i) => i.firstElementChild!);
+    expect(circles[2].classList).toContain('bg-success');
+    expect(circles[1].classList).not.toContain('bg-success');
   });
 
-  it('should allow direct navigation to any visible step in FREE mode', async () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.FREE)
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Step 2', (s) => s.body('B'))
-      .addStep('Step 3', (s) => s.body('C'))
-      .build();
+  it('makes the steps keyboard-operable: focusable, and Enter jumps', async () => {
+    const wizard = await renderWizard(threeSteps(WizardFlowMode.FREE));
+    const step2 = wizard.indicators()[1];
+    expect(step2.getAttribute('tabindex')).toBe('0');
 
-    setup(config);
+    step2.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }));
+    await wizard.settle();
 
-    expect(component.currentStepId).toBe('step-0');
-
-    // Jump directly to step 3
-    await component.goToStep(config.steps[2]);
-    expect(component.currentStepId).toBe('step-2');
-
-    // Jump back to step 1
-    await component.goToStep(config.steps[0]);
-    expect(component.currentStepId).toBe('step-0');
+    expect(wizard.currentStep()).toBe('Step 2');
   });
 
-  it('should not allow direct navigation in LINEAR mode', async () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.LINEAR)
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Step 2', (s) => s.body('B'))
-      .build();
+  it('does nothing when the current step is clicked', async () => {
+    const handle = vi.fn();
+    const wizard = await renderWizard(threeSteps(WizardFlowMode.FREE, handle));
 
-    setup(config);
+    await wizard.jumpTo('Step 1');
 
-    expect(component.canNavigateToStep(config.steps[1])).toBeFalse();
-
-    await component.goToStep(config.steps[1]);
-    expect(component.currentStepId).toBe('step-0'); // didn't move
+    expect(handle).not.toHaveBeenCalled();
   });
 
-  it('should track visited steps on direct navigation', async () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.FREE)
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Step 2', (s) => s.body('B'))
-      .addStep('Step 3', (s) => s.body('C'))
-      .build();
+  it('does not jump away from a step whose form is invalid', async () => {
+    const wizard = await renderWizard(
+      ModalBuilder.wizard()
+        .flow(WizardFlowMode.FREE)
+        .addStep('Details', (s) => {
+          s.field({
+            kind: FieldKind.TEXT,
+            key: 'name',
+            label: 'Name',
+            validators: [Validators.required],
+          });
+        })
+        .addStep('Review', (s) => s.body('B'))
+        .build(),
+    );
 
-    setup(config);
+    await wizard.jumpTo('Review');
 
-    await component.goToStep(config.steps[2]);
-    expect(component.visitedStepIds).toContain('step-2');
+    expect(wizard.currentStep()).toBe('Details');
+    // The jump touches the form, so its errors are announced.
+    expect(wizard.control('Name').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('should fire onStepChange with DIRECT direction on goToStep', async () => {
-    const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve()) };
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.FREE)
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Step 2', (s) => s.body('B'))
-      .onStepChange(handler)
-      .build();
+  it('keeps the progress bar inert in LINEAR flow', async () => {
+    const handle = vi.fn();
+    const wizard = await renderWizard(threeSteps(WizardFlowMode.LINEAR, handle));
+    expect(wizard.indicators()[1].hasAttribute('tabindex')).toBe(false);
 
-    setup(config);
+    await wizard.jumpTo('Step 2');
 
-    await component.goToStep(config.steps[1]);
-
-    expect(handler.handle).toHaveBeenCalledWith(jasmine.objectContaining({
-      previousStepId: 'step-0',
-      currentStepId: 'step-1',
-      direction: 'direct',
-    }));
-  });
-
-  it('should not navigate to hidden steps in FREE mode', async () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.FREE)
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Hidden', (s) => {
-        s.body('B').visible(() => false);
-      })
-      .build();
-
-    setup(config);
-
-    expect(component.canNavigateToStep(config.steps[1])).toBeFalse();
-  });
-
-  it('should not navigate to the same step', async () => {
-    const handler = { handle: jasmine.createSpy('handle') };
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.FREE)
-      .addStep('Step 1', (s) => s.body('A'))
-      .onStepChange(handler)
-      .build();
-
-    setup(config);
-
-    await component.goToStep(config.steps[0]);
-    expect(handler.handle).not.toHaveBeenCalled();
-  });
-
-  it('should render clickable step indicators in FREE mode', () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.FREE)
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Step 2', (s) => s.body('B'))
-      .build();
-
-    setup(config);
-    fixture.detectChanges();
-
-    const stepIndicators = fixture.nativeElement.querySelectorAll('.flex-col.items-center.gap-1');
-    expect(stepIndicators.length).toBe(2);
-    // In FREE mode, indicators should have cursor-pointer class
-    expect(stepIndicators[1].classList.contains('cursor-pointer')).toBeTrue();
+    expect(wizard.currentStep()).toBe('Step 1');
+    expect(handle).not.toHaveBeenCalled();
   });
 });
 
-// =============================================================
-// Feature 5: File Upload Fields
-// =============================================================
 describe('Feature 5: File Upload Fields', () => {
-  let component: MnFormBodyComponent;
-  let fixture: ComponentFixture<MnFormBodyComponent>;
-  let mockModalRef: MnModalRef;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [MnFormBodyComponent, HttpClientTestingModule],
-    }).compileComponents();
-  });
-
-  function setup<TModel, TResult = TModel>(config: Readonly<FormModalConfig<TModel, TResult>>) {
-    fixture = TestBed.createComponent(MnFormBodyComponent);
-    component = fixture.componentInstance;
-    mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = mockModalRef;
-    fixture.detectChanges();
+  /** A `size`-byte file. */
+  function file(name: string, size: number, type = 'application/pdf'): File {
+    return new File(['a'.repeat(size)], name, { type });
   }
 
-  function createMockFile(name: string, size: number, type = 'text/plain'): File {
-    const content = new Array(size).fill('a').join('');
-    return new File([content], name, { type });
+  /** Picks files through the native file input, as the browser's file dialog does. */
+  function pick(input: HTMLInputElement, files: File[]): void {
+    const transfer = new DataTransfer();
+    files.forEach((f) => transfer.items.add(f));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change'));
   }
 
-  it('should create a form control for FILE field', () => {
-    type Model = { doc: File[]; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.FILE,
-        key: 'doc',
-        label: 'Document',
-      })
-      .build();
+  it('submits the picked File itself, not a list, in single mode', async () => {
+    const handle = vi.fn().mockResolvedValue(undefined);
+    const form = await renderForm(
+      ModalBuilder.form<{ doc: File | null }>()
+        .field({ kind: FieldKind.FILE, key: 'doc', label: 'Document' })
+        .onComplete({ handle })
+        .build(),
+    );
 
-    setup(config);
+    pick(form.control('Document'), [file('test.pdf', 100)]);
+    await form.settle();
+    form.submitButton().click();
+    await form.settle();
 
-    expect(component.form.contains('doc')).toBeTrue();
+    const doc = handle.mock.lastCall![0].doc;
+    expect(doc).toBeInstanceOf(File);
+    expect((doc as File).name).toBe('test.pdf');
   });
 
-  /** Returns the rendered MnFileInput instance for the (single) FILE field. */
-  function fileInput(): MnFileInput {
-    return fixture.debugElement.query(By.directive(MnFileInput)).componentInstance as MnFileInput;
-  }
+  it('hands accept, multiple, maxSize and maxFiles to the picker', async () => {
+    const handle = vi.fn().mockResolvedValue(undefined);
+    const form = await renderForm(
+      ModalBuilder.form<{ docs: File[] }>()
+        .field({
+          kind: FieldKind.FILE,
+          key: 'docs',
+          label: 'Documents',
+          accept: '.pdf',
+          multiple: true,
+          maxSize: 50,
+          maxFiles: 2,
+        })
+        .onComplete({ handle })
+        .build(),
+    );
+    const input = form.control('Documents');
+    expect(input.getAttribute('accept')).toBe('.pdf');
+    expect(input.multiple).toBe(true);
 
-  /** Simulates picking files through the rendered file input. */
-  function pick(files: File[]): void {
-    fileInput().onFileSelected({target: {files, value: ''}} as unknown as Event);
-    fixture.detectChanges();
-  }
+    pick(input, [file('big.pdf', 100), file('a.pdf', 10), file('b.pdf', 10), file('c.pdf', 10)]);
+    await form.settle();
+    form.submitButton().click();
+    await form.settle();
 
-  it('writes the picked File to the form control (single mode)', () => {
-    type Model = { doc: File | null; }
-    const config = ModalBuilder.form<Model>()
-      .field({kind: FieldKind.FILE, key: 'doc', label: 'Document'})
-      .build();
-
-    setup(config);
-    pick([createMockFile('test.pdf', 100)]);
-
-    const value = component.form.get('doc')!.value as File;
-    expect(value instanceof File).toBeTrue();
-    expect(value.name).toBe('test.pdf');
+    expect((handle.mock.lastCall![0].docs as File[]).map((f) => f.name)).toEqual([
+      'a.pdf',
+      'b.pdf',
+    ]);
   });
 
-  it('filters out oversized files when maxSize is set', () => {
-    type Model = { doc: File | null; }
-    const config = ModalBuilder.form<Model>()
-      .field({kind: FieldKind.FILE, key: 'doc', label: 'Document', maxSize: 50})
-      .build();
+  it('calls the field onClear when its existing image is removed', async () => {
+    const onClear = vi.fn();
+    const form = await renderForm(
+      ModalBuilder.form<{ doc: File | null }>()
+        .field({
+          kind: FieldKind.FILE,
+          key: 'doc',
+          label: 'Document',
+          currentUrl: 'https://example.com/cover.png',
+          onClear,
+        })
+        .build(),
+    );
 
-    setup(config);
-    pick([createMockFile('big.pdf', 100), createMockFile('small.pdf', 30)]);
-
-    const value = component.form.get('doc')!.value as File;
-    expect(value.name).toBe('small.pdf');
-  });
-
-  it('enforces the maxFiles limit (multiple mode)', () => {
-    type Model = { docs: File[]; }
-    const config = ModalBuilder.form<Model>()
-      .field({kind: FieldKind.FILE, key: 'docs', label: 'Documents', multiple: true, maxFiles: 2})
-      .build();
-
-    setup(config);
-    pick([createMockFile('a.pdf', 10), createMockFile('b.pdf', 10), createMockFile('c.pdf', 10)]);
-
-    expect((component.form.get('docs')!.value as File[]).length).toBe(2);
-  });
-
-  it('removes a file by index (multiple mode)', () => {
-    type Model = { docs: File[]; }
-    const config = ModalBuilder.form<Model>()
-      .field({kind: FieldKind.FILE, key: 'docs', label: 'Documents', multiple: true})
-      .build();
-
-    setup(config);
-    pick([createMockFile('a.pdf', 10), createMockFile('b.pdf', 10)]);
-    expect((component.form.get('docs')!.value as File[]).length).toBe(2);
-
-    fileInput().removeFile(0);
-    fixture.detectChanges();
-    const value = component.form.get('docs')!.value as File[];
-    expect(value.length).toBe(1);
-    expect(value[0].name).toBe('b.pdf');
-  });
-
-  it('sets the form control value to null when the only file is removed', () => {
-    type Model = { doc: File | null; }
-    const config = ModalBuilder.form<Model>()
-      .field({kind: FieldKind.FILE, key: 'doc', label: 'Document'})
-      .build();
-
-    setup(config);
-    pick([createMockFile('test.pdf', 10)]);
-
-    fileInput().removeFile(0);
-    fixture.detectChanges();
-    expect(component.form.get('doc')!.value).toBeNull();
-  });
-
-  it('invokes the field onClear callback when an existing image is removed', () => {
-    type Model = { doc: File | null; }
-    const onClear = jasmine.createSpy('onClear');
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.FILE,
-        key: 'doc',
-        label: 'Document',
-        currentUrl: 'https://example.com/cover.png',
-        onClear,
-      })
-      .build();
-
-    setup(config);
-    fileInput().removeExisting(0);
+    form.root.querySelector<HTMLButtonElement>('button[aria-label="Remove"]')!.click();
+    await form.settle();
 
     expect(onClear).toHaveBeenCalled();
   });
 
-  it('should render file upload drop zone in template', () => {
-    type Model = { doc: File[]; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.FILE,
-        key: 'doc',
-        label: 'Document',
-        accept: '.pdf,.jpg',
-      })
-      .build();
-
-    setup(config);
-    fixture.detectChanges();
-
-    const dropZone = fixture.nativeElement.querySelector('input[type="file"]');
-    expect(dropZone).toBeTruthy();
-    expect(dropZone.getAttribute('accept')).toBe('.pdf,.jpg');
-  });
-
-  it('should support required validation on file fields', async () => {
-    type Model = { doc: File[]; }
-    const handler = { handle: jasmine.createSpy('handle') };
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.FILE,
-        key: 'doc',
-        label: 'Document',
-        validators: [Validators.required],
-      })
-      .onComplete(handler)
-      .build();
-
-    setup(config);
-
-    await component.submit();
-
-    expect(handler.handle).not.toHaveBeenCalled();
-    expect(component.form.get('doc')!.touched).toBeTrue();
-  });
-
-  it('FieldKind.FILE should exist in enum', () => {
-    expect(FieldKind.FILE).toBe('file');
-  });
-
-  it('keeps only a single File when multiple is not set', () => {
-    type Model = { avatar: File | null; }
-    const config = ModalBuilder.form<Model>()
-      .field({kind: FieldKind.FILE, key: 'avatar', label: 'Avatar'})
-      .build();
-
-    setup(config);
-    pick([createMockFile('a.jpg', 10, 'image/jpeg'), createMockFile('b.jpg', 10, 'image/jpeg')]);
-
-    const value = component.form.get('avatar')!.value;
-    expect(value instanceof File).toBeTrue();
-    expect(Array.isArray(value)).toBeFalse();
-  });
-});
-
-// =============================================================
-// Additional coverage: Builder tests for new features
-// =============================================================
-describe('Builder: asyncValidators in field config', () => {
-  it('should preserve asyncValidators in built form config', () => {
-    type Model = { email: string; }
-    const asyncVal = (_ctrl: AbstractControl) => of(null);
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'email',
-        label: 'Email',
-        asyncValidators: [asyncVal],
-      })
-      .build();
-
-    expect((config.fields[0] as TextFieldConfig<{ email: string }>).asyncValidators).toBeDefined();
-    expect((config.fields[0] as TextFieldConfig<{ email: string }>).asyncValidators!.length).toBe(1);
-  });
-
-  it('should preserve asyncValidators in step builder field config', () => {
-    const asyncVal = (_ctrl: AbstractControl) => of(null);
-    const config = ModalBuilder.wizard()
-      .addStep('Step', (s) => {
-        s.field({
-          kind: FieldKind.TEXT,
-          key: 'email',
-          label: 'Email',
-          asyncValidators: [asyncVal],
-        });
-      })
-      .build();
-
-    expect((config.steps[0].fields![0] as TextFieldConfig).asyncValidators!.length).toBe(1);
-  });
-});
-
-describe('Builder: FileFieldConfig', () => {
-  it('should preserve file field config properties', () => {
-    type Model = { doc: File[]; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.FILE,
-        key: 'doc',
-        label: 'Document',
-        accept: '.pdf',
-        multiple: true,
-        maxSize: 5000000,
-        maxFiles: 3,
-      })
-      .build();
-
-    const field = config.fields[0] as FileFieldConfig<{ doc: File[] }>;
-    expect(field.kind).toBe(FieldKind.FILE);
-    expect(field.accept).toBe('.pdf');
-    expect(field.multiple).toBeTrue();
-    expect(field.maxSize).toBe(5000000);
-    expect(field.maxFiles).toBe(3);
-  });
-
-  it('should support file field in step builder', () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Upload', (s) => {
-        s.field({
+  it('blocks submit while a required file field is empty', async () => {
+    const handle = vi.fn();
+    const form = await renderForm(
+      ModalBuilder.form<{ doc: File | null }>()
+        .field({
           kind: FieldKind.FILE,
-          key: 'attachment',
-          label: 'Attachment',
-          accept: '.pdf,.doc',
-        });
-      })
-      .build();
+          key: 'doc',
+          label: 'Document',
+          validators: [Validators.required],
+        })
+        .onComplete({ handle })
+        .build(),
+    );
+    expect(form.submitButton().disabled).toBe(true);
 
-    expect(config.steps[0].fields![0].kind).toBe(FieldKind.FILE);
-  });
-});
+    await form.submit();
 
-describe('Wizard: step visible condition in builder', () => {
-  it('should set visible condition via StepBuilder.visible()', () => {
-    const condition = (data: Record<ModalStepId, Record<string, unknown>>) => (data['step-0'] as Record<string, unknown>)?.['plan'] === 'premium';
-    const config = ModalBuilder.wizard()
-      .addStep('Plan', (s) => s.body('Choose'))
-      .addStep('Premium Features', (s) => {
-        s.body('Extra').visible(condition);
-      })
-      .build();
-
-    expect(config.steps[1].visible).toBe(condition);
-  });
-
-  it('should not have visible when not set', () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Step', (s) => s.body('X'))
-      .build();
-
-    expect(config.steps[0].visible).toBeUndefined();
+    expect(handle).not.toHaveBeenCalled();
+    expect(form.modalRef.close).not.toHaveBeenCalled();
   });
 });
