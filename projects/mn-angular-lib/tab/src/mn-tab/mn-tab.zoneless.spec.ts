@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Component, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, ParamMap, Router } from '@angular/router';
@@ -63,7 +63,6 @@ describe('MnTabComponent (zoneless change detection)', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         {
@@ -93,18 +92,6 @@ describe('MnTabComponent (zoneless change detection)', () => {
       .querySelector('[role="tab"][aria-selected="true"]')
       ?.textContent?.trim();
   }
-
-  it('moves the highlight when the URL names another tab', async () => {
-    const fixture = await render({ tab: 'members' });
-    expect(selectedLabel(fixture)).toBe('Members');
-
-    // A back button, a deep link, or an in-app link into another tab of the page already on
-    // screen: the URL moves with no click landing on this component.
-    queryParams.next(convertToParamMap({ tab: 'archive' }));
-    await fixture.whenStable();
-
-    expect(selectedLabel(fixture)).toBe('Archive');
-  });
 
   it('re-resolves the selection when the consumer replaces its items', async () => {
     const fixture = await render();

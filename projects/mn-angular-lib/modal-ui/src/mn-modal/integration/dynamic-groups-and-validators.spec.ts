@@ -41,8 +41,8 @@ describe('Feature: Dynamic Field Groups', () => {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = mockModalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', mockModalRef);
     fixture.detectChanges();
   }
 
@@ -188,8 +188,8 @@ describe('Feature: FormGroup-Level Validators', () => {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = mockModalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', mockModalRef);
     fixture.detectChanges();
   }
 

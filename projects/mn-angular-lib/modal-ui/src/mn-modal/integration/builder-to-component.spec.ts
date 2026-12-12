@@ -55,25 +55,10 @@ describe('Integration: FormModalBuilder → MnFormBodyComponent', () => {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = mockModalRef as unknown as MnModalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef);
     fixture.detectChanges();
   }
-
-  it('should create form controls from builder config', () => {
-    const config = ModalBuilder.form<TestUser>()
-      .title('User Form')
-      .field({ kind: FieldKind.TEXT, key: 'firstName', label: 'First Name' })
-      .field({ kind: FieldKind.TEXT, key: 'lastName', label: 'Last Name' })
-      .field({ kind: FieldKind.TEXT, key: 'email', label: 'Email' })
-      .build();
-
-    setup(config);
-
-    expect(component.form.contains('firstName')).toBeTrue();
-    expect(component.form.contains('lastName')).toBeTrue();
-    expect(component.form.contains('email')).toBeTrue();
-  });
 
   it('should apply validators from builder config', () => {
     const config = ModalBuilder.form<TestUser>()
@@ -262,8 +247,8 @@ describe('Integration: ConfirmationModalBuilder → MnConfirmationBodyComponent'
     fixture = TestBed.createComponent<MnConfirmationBodyComponent<boolean>>(MnConfirmationBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef<boolean>();
-    component.config = config as ConfirmationModalConfig<boolean>;
-    component.modalRef = mockModalRef as unknown as MnModalRef<boolean>;
+    fixture.componentRef.setInput('config', config as ConfirmationModalConfig<boolean>);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef<boolean>);
     fixture.detectChanges();
   }
 
@@ -386,8 +371,8 @@ describe('Integration: WizardModalBuilder → MnWizardBodyComponent', () => {
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef<WizardResult>();
-    component.config = config as unknown as WizardModalConfig;
-    component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config as unknown as WizardModalConfig);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
   }
 

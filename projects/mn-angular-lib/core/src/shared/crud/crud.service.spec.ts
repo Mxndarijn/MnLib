@@ -2,14 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { CrudService } from './crud.service';
 import { API_BASE_URL } from './crud.tokens';
-import {
-  HttpErrorResponse,
-  HttpParams,
-  HttpStatusCode,
-  provideHttpClient,
-  withXhr,
-} from '@angular/common/http';
-import { ApiError, QueryParams } from './crud.model';
+import { HttpResponse, HttpStatusCode, provideHttpClient, withXhr } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { FailureResult, Result } from './crud.model';
 
 type TestEntity = {
   id: number;
@@ -26,6 +21,22 @@ describe('CrudService', () => {
   let service: TestCrudService;
   let httpMock: HttpTestingController;
   const baseUrl = 'https://api.example.com';
+
+  /** Subscribes and returns a getter for the last emitted result. */
+  function capture<T>(source: Observable<Result<T>>): () => Result<T> | undefined {
+    let last: Result<T> | undefined;
+    source.subscribe((result) => (last = result));
+    return () => last;
+  }
+
+  /** Answers the pending list request with an error and returns the failure the caller receives. */
+  function failWith(body: string | object | null, status: number, statusText = 'Error'): FailureResult {
+    const result = capture(service.getAll());
+    httpMock.expectOne(`${baseUrl}/test`).flush(body, { status, statusText });
+    const value = result();
+    expect(value?.ok).toBeFalse();
+    return value as FailureResult;
+  }
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -45,120 +56,77 @@ describe('CrudService', () => {
     httpMock.verify();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
-  it('should construct the correct endpoint URL', () => {
-    expect((service as unknown as { endpoint: string }).endpoint).toBe(`${baseUrl}/test`);
-  });
-
   describe('getAll', () => {
-    it('should return a list of entities on success', () => {
+    it('returns the list on success from the base URL plus the endpoint', () => {
       const mockData: TestEntity[] = [{ id: 1, name: 'Test' }];
-
-      service.getAll().subscribe((result) => {
-        expect(result.ok).toBeTrue();
-        if (result.ok) {
-          expect(result.data).toEqual(mockData);
-        }
-      });
+      const result = capture(service.getAll());
 
       const req = httpMock.expectOne(`${baseUrl}/test`);
       expect(req.request.method).toBe('GET');
       req.flush(mockData);
+
+      expect(result()).toEqual(jasmine.objectContaining({ ok: true, data: mockData }));
     });
 
-    it('should handle query parameters', () => {
-      service.getAll({ search: 'term', active: true, tags: ['a', 'b'] }).subscribe();
+    it('sends query values as params, repeating arrays and skipping null and undefined', () => {
+      service
+        .getAll({ search: 'term', active: true, page: 1, tags: ['a', 'b'], empty: null, missing: undefined })
+        .subscribe();
 
-      const req = httpMock.expectOne(
-        (request) =>
-          request.url === `${baseUrl}/test` &&
-          request.params.get('search') === 'term' &&
-          request.params.get('active') === 'true' &&
-          (request.params.getAll('tags')?.includes('a') ?? false) &&
-          (request.params.getAll('tags')?.includes('b') ?? false),
-      );
-      expect(req.request.method).toBe('GET');
+      const req = httpMock.expectOne((request) => request.url === `${baseUrl}/test`);
+      const params = req.request.params;
+      expect(params.get('search')).toBe('term');
+      expect(params.get('active')).toBe('true');
+      expect(params.get('page')).toBe('1');
+      expect(params.getAll('tags')).toEqual(['a', 'b']);
+      expect(params.has('empty')).toBeFalse();
+      expect(params.has('missing')).toBeFalse();
       req.flush([]);
-    });
-
-    it('should return a failure result on error', () => {
-      service.getAll().subscribe((result) => {
-        expect(result.ok).toBeFalse();
-        if (!result.ok) {
-          expect(result.error.status).toBe(HttpStatusCode.InternalServerError);
-        }
-      });
-
-      const req = httpMock.expectOne(`${baseUrl}/test`);
-      req.flush('Error', { status: 500, statusText: 'Internal Server Error' });
     });
   });
 
   describe('getById', () => {
-    it('should return a single entity', () => {
+    it('returns a single entity from the item URL', () => {
       const mockData: TestEntity = { id: 1, name: 'Test' };
-
-      service.getById(1).subscribe((result) => {
-        expect(result.ok).toBeTrue();
-        if (result.ok) {
-          expect(result.data).toEqual(mockData);
-        }
-      });
+      const result = capture(service.getById(1));
 
       const req = httpMock.expectOne(`${baseUrl}/test/1`);
       expect(req.request.method).toBe('GET');
       req.flush(mockData);
+
+      expect(result()).toEqual(jasmine.objectContaining({ ok: true, data: mockData }));
     });
   });
 
-  describe('create', () => {
-    it('should send a POST request with payload', () => {
+  describe('writes', () => {
+    it('create POSTs the payload to the endpoint', () => {
       const payload: Partial<TestEntity> = { name: 'New' };
       const mockResponse: TestEntity = { id: 1, name: 'New' };
-
-      service.create(payload).subscribe((result) => {
-        expect(result.ok).toBeTrue();
-        if (result.ok) {
-          expect(result.data).toEqual(mockResponse);
-        }
-      });
+      const result = capture(service.create(payload));
 
       const req = httpMock.expectOne(`${baseUrl}/test`);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual(payload);
       req.flush(mockResponse);
+
+      expect(result()).toEqual(jasmine.objectContaining({ ok: true, data: mockResponse }));
     });
-  });
 
-  describe('update', () => {
-    it('should send a PUT request', () => {
-      const payload: Partial<TestEntity> = { name: 'Updated' };
-      service.update(1, payload).subscribe();
+    it('update PUTs and patch PATCHes the payload to the item URL', () => {
+      service.update(1, { name: 'Updated' }).subscribe();
+      const put = httpMock.expectOne(`${baseUrl}/test/1`);
+      expect(put.request.method).toBe('PUT');
+      expect(put.request.body).toEqual({ name: 'Updated' });
+      put.flush({});
 
-      const req = httpMock.expectOne(`${baseUrl}/test/1`);
-      expect(req.request.method).toBe('PUT');
-      expect(req.request.body).toEqual(payload);
-      req.flush({});
+      service.patch(1, { name: 'Patched' }).subscribe();
+      const patch = httpMock.expectOne(`${baseUrl}/test/1`);
+      expect(patch.request.method).toBe('PATCH');
+      expect(patch.request.body).toEqual({ name: 'Patched' });
+      patch.flush({});
     });
-  });
 
-  describe('patch', () => {
-    it('should send a PATCH request', () => {
-      const payload: Partial<TestEntity> = { name: 'Patched' };
-      service.patch(1, payload).subscribe();
-
-      const req = httpMock.expectOne(`${baseUrl}/test/1`);
-      expect(req.request.method).toBe('PATCH');
-      expect(req.request.body).toEqual(payload);
-      req.flush({});
-    });
-  });
-
-  describe('delete', () => {
-    it('should send a DELETE request', () => {
+    it('delete sends DELETE to the item URL', () => {
       service.delete(1).subscribe();
 
       const req = httpMock.expectOne(`${baseUrl}/test/1`);
@@ -167,82 +135,74 @@ describe('CrudService', () => {
     });
   });
 
-  describe('Error Mapping', () => {
-    it('should extract backend message from error body', () => {
-      const errorBody = { message: 'Backend Error Message' };
-      const errorResponse = new HttpErrorResponse({
-        error: errorBody,
-        status: 400,
-        statusText: 'Bad Request',
-      });
+  describe('getAllResponse', () => {
+    it('hands back the full response with its status in the meta', () => {
+      const result = capture(service.getAllResponse({ page: 2 }));
 
-      const mapped = (
-        service as unknown as { mapHttpError: (e: unknown) => ApiError }
-      ).mapHttpError(errorResponse);
-      expect(mapped.backendMessage).toBe('Backend Error Message');
+      const req = httpMock.expectOne((request) => request.url === `${baseUrl}/test`);
+      expect(req.request.params.get('page')).toBe('2');
+      req.flush([{ id: 1, name: 'A' }], { headers: { 'X-Total': '1' } });
+
+      const value = result();
+      expect(value?.ok).toBeTrue();
+      if (value?.ok) {
+        expect(value.data instanceof HttpResponse).toBeTrue();
+        expect(value.data.body).toEqual([{ id: 1, name: 'A' }]);
+        expect(value.meta?.statusCode).toBe(200);
+        expect(value.meta?.headers?.get('X-Total')).toBe('1');
+      }
+    });
+  });
+
+  describe('failures', () => {
+    it('turns an error response into a failure result instead of throwing', () => {
+      const failure = failWith('Error', HttpStatusCode.InternalServerError, 'Internal Server Error');
+      expect(failure.error.status).toBe(HttpStatusCode.InternalServerError);
+      expect(failure.meta?.statusCode).toBe(HttpStatusCode.InternalServerError);
     });
 
-    it('should extract validation errors', () => {
-      const errorBody = {
-        errors: {
-          email: ['Invalid format', 'Too short'],
-          password: ['Required'],
-        },
-      };
-      const errorResponse = new HttpErrorResponse({
-        error: errorBody,
-        status: 422,
-        statusText: 'Unprocessable Entity',
-      });
-
-      const mapped = (
-        service as unknown as { mapHttpError: (e: unknown) => ApiError }
-      ).mapHttpError(errorResponse);
-      expect(mapped.validationErrors).toEqual(errorBody.errors);
+    it('uses the backend message from the error body', () => {
+      const failure = failWith({ message: 'Backend Error Message' }, 400);
+      expect(failure.error.backendMessage).toBe('Backend Error Message');
+      expect(failure.error.message).toBe('Backend Error Message');
     });
 
-    it('should identify retryable errors', () => {
-      const retryableStatuses = [
+    it('falls back to a status message when the body carries none', () => {
+      expect(failWith({}, 404).error.message).toBe('Not found');
+      expect(failWith({}, 418).error.message).toBe('Request failed with status 418');
+    });
+
+    it('collects field validation errors, wrapping a single string in a list', () => {
+      const failure = failWith({ errors: { email: ['Invalid format', 'Too short'], password: 'Required' } }, 422);
+      expect(failure.error.validationErrors).toEqual({
+        email: ['Invalid format', 'Too short'],
+        password: ['Required'],
+      });
+    });
+
+    it('marks timeouts, rate limits and server errors as retryable, client errors not', () => {
+      for (const status of [
         HttpStatusCode.RequestTimeout,
         HttpStatusCode.TooManyRequests,
         HttpStatusCode.InternalServerError,
         HttpStatusCode.BadGateway,
         HttpStatusCode.ServiceUnavailable,
         HttpStatusCode.GatewayTimeout,
-      ];
-
-      const svcWithMapHttpError = service as unknown as { mapHttpError: (e: unknown) => ApiError };
-      retryableStatuses.forEach((status) => {
-        const errorResponse = new HttpErrorResponse({ status });
-        const mapped = svcWithMapHttpError.mapHttpError(errorResponse);
-        expect(mapped.retryable).toBeTrue();
-      });
-
-      const nonRetryable = new HttpErrorResponse({ status: 400 });
-      expect(svcWithMapHttpError.mapHttpError(nonRetryable).retryable).toBeFalse();
+      ]) {
+        expect(failWith(null, status).error.retryable).withContext(`status ${status}`).toBeTrue();
+      }
+      expect(failWith(null, HttpStatusCode.BadRequest).error.retryable).toBeFalse();
     });
-  });
 
-  describe('toHttpParams', () => {
-    it('should convert QueryParams to HttpParams', () => {
-      const query = {
-        page: 1,
-        filter: 'test',
-        tags: ['a', 'b'],
-        empty: null,
-        missing: undefined,
-      };
+    it('reports a network error as an unknown status', () => {
+      const result = capture(service.getById(1));
+      httpMock.expectOne(`${baseUrl}/test/1`).error(new ProgressEvent('error'), { status: 0 });
 
-      const params = (
-        service as unknown as {
-          toHttpParams: (q?: QueryParams) => HttpParams | undefined;
-        }
-      ).toHttpParams(query);
-      expect(params!.get('page')).toBe('1');
-      expect(params!.get('filter')).toBe('test');
-      expect(params!.getAll('tags')).toEqual(['a', 'b']);
-      expect(params!.has('empty')).toBeFalse();
-      expect(params!.has('missing')).toBeFalse();
+      const value = result() as FailureResult;
+      expect(value.ok).toBeFalse();
+      expect(value.error.status).toBeNull();
+      expect(value.error.message).toBe('Unknown error');
+      expect(value.error.retryable).toBeFalse();
     });
   });
 });

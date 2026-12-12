@@ -25,11 +25,7 @@
           "builder": "@angular/build:karma",
           "options": {
             "tsConfig": "projects/mn-angular-lib/tsconfig.spec.json",
-            "karmaConfig": "projects/mn-angular-lib/karma.conf.js",
-            "polyfills": [
-              "zone.js",
-              "zone.js/testing"
-            ]
+            "karmaConfig": "projects/mn-angular-lib/karma.conf.js"
           }
         },
         "lint": {

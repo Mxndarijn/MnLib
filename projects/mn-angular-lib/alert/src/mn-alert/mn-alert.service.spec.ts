@@ -1,43 +1,41 @@
 import {TestBed} from '@angular/core/testing';
-import {DEFAULT_MN_ALERT_CONFIG, MN_ALERT_CONFIG, MnAlertConfig, MnAlertService, MnAlertStore} from '.';
-
-class StoreMock {
-  show = jasmine.createSpy('show').and.returnValue('id_1');
-  dismiss = jasmine.createSpy('dismiss');
-  clear = jasmine.createSpy('clear');
-}
+import {take} from 'rxjs';
+import {DEFAULT_MN_ALERT_CONFIG, MN_ALERT_CONFIG, MnAlert, MnAlertConfig, MnAlertService, MnAlertStore} from '.';
 
 describe('MnAlertService', () => {
   let service: MnAlertService;
-  let store: StoreMock;
+  let store: MnAlertStore;
 
-  function setup(cfg?: MnAlertConfig) {
+  /** Builds the service over a real store, optionally with a host config. */
+  function setup(cfg?: MnAlertConfig): void {
     TestBed.configureTestingModule({
-      providers: [
-        {
-          provide: MnAlertStore, useFactory: () => {
-            store = new StoreMock();
-            return store as unknown as MnAlertStore;
-          }
-        },
-        ...(cfg ? [{ provide: MN_ALERT_CONFIG, useValue: cfg }] : [])
-      ]
+      providers: cfg ? [{provide: MN_ALERT_CONFIG, useValue: cfg}] : [],
     });
     service = TestBed.inject(MnAlertService);
+    store = TestBed.inject(MnAlertStore);
   }
 
-  beforeEach(() => {
-    store = new StoreMock();
-  });
+  /** The alerts the store holds right now. */
+  function shown(): MnAlert[] {
+    let list: MnAlert[] = [];
+    store.alerts$.pipe(take(1)).subscribe(l => (list = l));
+    return list;
+  }
 
-  it('uses default config values in kind helpers', () => {
+  /** The most recently shown alert. */
+  function last(): MnAlert {
+    const list = shown();
+    return list[list.length - 1];
+  }
+
+  afterEach(() => store.clear());
+
+  it('fills a kind helper from the default config', () => {
     setup();
 
     service.info('Hello');
 
-    expect(store.show).toHaveBeenCalledTimes(1);
-    const arg = store.show.calls.mostRecent().args[0];
-    expect(arg).toEqual(jasmine.objectContaining({
+    expect(last()).toEqual(jasmine.objectContaining({
       title: 'Hello',
       subTitle: undefined,
       kind: 'info',
@@ -46,65 +44,66 @@ describe('MnAlertService', () => {
     }));
   });
 
-  it('merges provided config over defaults (durations/cssClasses/icons) and applies finalize()', () => {
-    const cfg: MnAlertConfig = {
-      durations: { info: 123, default: 999 },
-      cssClasses: { info: 'custom-info' },
-      icons: { info: { name: 'i' } },
+  it('merges a provided config over the defaults and applies finalize()', () => {
+    setup({
+      durations: {info: 123, default: 999},
+      cssClasses: {info: 'custom-info'},
+      icons: {info: {name: 'i'}},
       fallbackDuration: 111,
-      finalize: (a) => ({ ...a, meta: { ...(a.meta ?? {}), finalized: true } })
-    };
-    setup(cfg);
+      finalize: (a) => ({...a, meta: {...(a.meta ?? {}), finalized: true}}),
+    });
 
-    service.info('Hi', 'Sub', { meta: { x: 1 } });
+    service.info('Hi', 'Sub', {meta: {x: 1}});
 
-    expect(store.show).toHaveBeenCalledTimes(1);
-    const arg = store.show.calls.mostRecent().args[0];
-    expect(arg).toEqual(jasmine.objectContaining({
+    const shownAlert = last();
+    expect(shownAlert).toEqual(jasmine.objectContaining({
       title: 'Hi',
       subTitle: 'Sub',
       kind: 'info',
       duration: 123,
       cssClass: 'custom-info',
-      icon: { name: 'i' },
+      icon: {name: 'i'},
     }));
-    expect(arg.meta).toEqual(jasmine.objectContaining({ x: 1, finalized: true }));
+    expect(shownAlert.meta).toEqual(jasmine.objectContaining({x: 1, finalized: true}));
   });
 
-  it('kind() duration falls back to defaultDuration when per-kind is null or missing', () => {
-    const cfg: MnAlertConfig = {
-      durations: { success: null },
-      fallbackDuration: 321
-    };
-    setup(cfg);
+  it('falls back to fallbackDuration when the per-kind duration is null or missing', () => {
+    setup({durations: {success: null}, fallbackDuration: 321});
 
     service.success('S');
-    const a = store.show.calls.mostRecent().args[0];
-    // per-kind null is treated as unset; falls back to defaultDuration
-    expect(a.duration).toBe(321);
+    expect(last().duration).toBe(321);
 
     service.warning('W');
-    const b = store.show.calls.mostRecent().args[0];
-    // no duration provided for warning => uses defaultDuration
-    expect(b.duration).toBe(321);
+    expect(last().duration).toBe(321);
   });
 
-  it('show() maps input directly and returns id from store', () => {
+  it('lets an explicit duration and cssClass on a kind helper win over the config', () => {
+    setup({durations: {error: 50}, cssClasses: {error: 'cfg'}});
+
+    service.error('E', undefined, {duration: 0, cssClass: 'mine'});
+
+    expect(last()).toEqual(jasmine.objectContaining({kind: 'error', duration: 0, cssClass: 'mine'}));
+  });
+
+  it('show() passes the input through and returns the id of the shown alert', () => {
     setup();
-    const id = service.show({ title: 'T', subTitle: 'S', duration: 10, kind: 'error', cssClass: 'c', icon: 'i', meta: { a: 1 } });
-    expect(id).toBe('id_1');
-    expect(store.show).toHaveBeenCalledWith(jasmine.objectContaining({
-      title: 'T', subTitle: 'S', duration: 10, kind: 'error', cssClass: 'c', icon: 'i', meta: { a: 1 }
+
+    const id = service.show({title: 'T', subTitle: 'S', duration: 10, kind: 'error', cssClass: 'c', icon: 'i', meta: {a: 1}});
+
+    expect(last()).toEqual(jasmine.objectContaining({
+      id, title: 'T', subTitle: 'S', duration: 10, kind: 'error', cssClass: 'c', icon: 'i', meta: {a: 1},
     }));
   });
 
-  it('delegates dismiss and clear to the store', () => {
+  it('dismisses one alert by id and clears all', () => {
     setup();
+    const first = service.success('A');
+    service.info('B');
 
-    service.dismiss('some');
+    service.dismiss(first);
+    expect(shown().map(a => a.title)).toEqual(['B']);
+
     service.clear();
-
-    expect(store.dismiss).toHaveBeenCalledWith('some');
-    expect(store.clear).toHaveBeenCalled();
+    expect(shown()).toEqual([]);
   });
 });

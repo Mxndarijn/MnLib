@@ -1,6 +1,6 @@
-import { Component, TemplateRef, ViewChild, ChangeDetectionStrategy, signal } from '@angular/core';
+import { Component, TemplateRef, ViewChild, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { BehaviorSubject } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
 
 import { MnList } from './mn-list.component';
 import { ListDataSource } from './mn-list.types';
@@ -17,7 +17,6 @@ type Row = { id: string; name: string };
 @Component({
   standalone: true,
   imports: [MnList],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <ng-template #item let-row>
       <span class="item">{{ row.name }}</span>
@@ -25,7 +24,9 @@ type Row = { id: string; name: string };
     <ng-template #left><span class="left-slot">left</span></ng-template>
     <ng-template #right><span class="right-slot">right</span></ng-template>
     <ng-template #legacy><span class="legacy-slot">legacy</span></ng-template>
-    <mn-list [dataSource]="dataSource"></mn-list>
+    @if (dataSource(); as source) {
+      <mn-list [dataSource]="source"></mn-list>
+    }
   `,
 })
 class HostComponent {
@@ -34,7 +35,7 @@ class HostComponent {
   @ViewChild('right', { static: true }) right!: TemplateRef<unknown>;
   @ViewChild('legacy', { static: true }) legacy!: TemplateRef<unknown>;
 
-  dataSource!: ListDataSource<Row>;
+  readonly dataSource = signal<ListDataSource<Row> | undefined>(undefined);
 }
 
 describe('MnList toolbar slots', () => {
@@ -64,9 +65,9 @@ describe('MnList toolbar slots', () => {
     host = fixture.componentInstance;
   });
 
-  it('renders nothing for the toolbar when there is no search and no template', () => {
-    host.dataSource = makeDataSource();
-    fixture.detectChanges();
+  it('renders nothing for the toolbar when there is no search and no template', async () => {
+    host.dataSource.set(makeDataSource());
+    await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('.left-slot')).toBeNull();
@@ -74,9 +75,9 @@ describe('MnList toolbar slots', () => {
     expect(el.querySelector('input')).toBeNull();
   });
 
-  it('renders toolbarLeftTemplate before the search group', () => {
-    host.dataSource = makeDataSource({ toolbarLeftTemplate: host.left, canSearch: true });
-    fixture.detectChanges();
+  it('renders toolbarLeftTemplate before the search group', async () => {
+    host.dataSource.set(makeDataSource({ toolbarLeftTemplate: host.left, canSearch: true }));
+    await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
     const left = el.querySelector('.left-slot');
@@ -86,9 +87,9 @@ describe('MnList toolbar slots', () => {
     expect(left!.compareDocumentPosition(search!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('renders toolbarRightTemplate after the search field', () => {
-    host.dataSource = makeDataSource({ toolbarRightTemplate: host.right, canSearch: true });
-    fixture.detectChanges();
+  it('renders toolbarRightTemplate after the search field', async () => {
+    host.dataSource.set(makeDataSource({ toolbarRightTemplate: host.right, canSearch: true }));
+    await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
     const right = el.querySelector('.right-slot');
@@ -97,9 +98,9 @@ describe('MnList toolbar slots', () => {
     expect(search!.compareDocumentPosition(right!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('still honours the deprecated toolbarTemplate, in the right slot', () => {
-    host.dataSource = makeDataSource({ toolbarTemplate: host.legacy, canSearch: true });
-    fixture.detectChanges();
+  it('still honours the deprecated toolbarTemplate, in the right slot', async () => {
+    host.dataSource.set(makeDataSource({ toolbarTemplate: host.legacy, canSearch: true }));
+    await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
     const legacy = el.querySelector('.legacy-slot');
@@ -110,24 +111,24 @@ describe('MnList toolbar slots', () => {
     ).toBeTruthy();
   });
 
-  it('prefers toolbarRightTemplate over the deprecated toolbarTemplate', () => {
-    host.dataSource = makeDataSource({
+  it('prefers toolbarRightTemplate over the deprecated toolbarTemplate', async () => {
+    host.dataSource.set(makeDataSource({
       toolbarRightTemplate: host.right,
       toolbarTemplate: host.legacy,
-    });
-    fixture.detectChanges();
+    }));
+    await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('.right-slot')).not.toBeNull();
     expect(el.querySelector('.legacy-slot')).toBeNull();
   });
 
-  it('renders both slots at once', () => {
-    host.dataSource = makeDataSource({
+  it('renders both slots at once', async () => {
+    host.dataSource.set(makeDataSource({
       toolbarLeftTemplate: host.left,
       toolbarRightTemplate: host.right,
-    });
-    fixture.detectChanges();
+    }));
+    await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('.left-slot')).not.toBeNull();
@@ -144,9 +145,6 @@ describe('MnList select-all label', () => {
   let fixture: ComponentFixture<HostComponent>;
   let host: HostComponent;
 
-  /** Translations the language stub reports as defined for the current test. */
-  let bundle: Record<string, string>;
-
   /** The label rendered on the header checkbox, or null when it is not shown. */
   const selectAllLabel = (): string | null => {
     const el: HTMLElement | null = fixture.nativeElement.querySelector(
@@ -156,21 +154,9 @@ describe('MnList select-all label', () => {
   };
 
   beforeEach(async () => {
-    bundle = {};
-    await TestBed.resetTestingModule()
-      .configureTestingModule({
+    await TestBed.configureTestingModule({
         imports: [HostComponent],
-        providers: [
-          {
-            provide: MnLanguageService,
-            useValue: {
-              locale$: new BehaviorSubject<string>('en').asObservable(),
-              translate: (key: string) => bundle[key] ?? key,
-              t: (key: string) => bundle[key] ?? key,
-              translateIfPresent: (key: string) => bundle[key],
-            } as Partial<MnLanguageService>,
-          },
-        ],
+        providers: [{ provide: HttpClient, useValue: {} }],
       })
       .compileComponents();
     fixture = TestBed.createComponent(HostComponent);
@@ -193,17 +179,17 @@ describe('MnList select-all label', () => {
     } as ListDataSource<Row>;
   }
 
-  it('falls back to English when the conventional key is not defined', () => {
-    host.dataSource = multiSelectSource();
-    fixture.detectChanges();
+  it('falls back to English when the conventional key is not defined', async () => {
+    host.dataSource.set(multiSelectSource());
+    await fixture.whenStable();
 
     expect(selectAllLabel()).toBe('Select all');
   });
 
-  it('uses mnCollection.selectAll once the app defines it', () => {
-    bundle = { 'mnCollection.selectAll': 'Alles selecteren' };
-    host.dataSource = multiSelectSource();
-    fixture.detectChanges();
+  it('uses mnCollection.selectAll once the app defines it', async () => {
+    TestBed.inject(MnLanguageService).registerTranslations('en', { mnCollection: { selectAll: 'Alles selecteren' } });
+    host.dataSource.set(multiSelectSource());
+    await fixture.whenStable();
 
     expect(selectAllLabel()).toBe('Alles selecteren');
   });
@@ -243,16 +229,16 @@ describe('MnList search auto-enable', () => {
     host = fixture.componentInstance;
   });
 
-  it('hides the search box below 8 rows', () => {
-    host.dataSource = makeDataSource(7);
-    fixture.detectChanges();
+  it('hides the search box below 8 rows', async () => {
+    host.dataSource.set(makeDataSource(7));
+    await fixture.whenStable();
 
     expect(fixture.nativeElement.querySelector('input[type="search"]')).toBeNull();
   });
 
-  it('shows the search box from 8 rows', () => {
-    host.dataSource = makeDataSource(8);
-    fixture.detectChanges();
+  it('shows the search box from 8 rows', async () => {
+    host.dataSource.set(makeDataSource(8));
+    await fixture.whenStable();
 
     expect(fixture.nativeElement.querySelector('input[type="search"]')).not.toBeNull();
   });
@@ -266,6 +252,7 @@ describe('MnList (keyboard activation)', () => {
   let fixture: ComponentFixture<HostComponent>;
   let host: HostComponent;
   let clicked: Row[];
+  let state: WritableSignal<MnCollectionState>;
 
   /** The rendered item elements. */
   function items(): HTMLElement[] {
@@ -289,19 +276,20 @@ describe('MnList (keyboard activation)', () => {
     fixture = TestBed.createComponent(HostComponent);
     host = fixture.componentInstance;
     clicked = [];
-    host.dataSource = {
+    state = signal(MnCollectionState.RETRIEVED);
+    host.dataSource.set({
       rows: signal<Row[]>([{ id: '1', name: 'Alpha' }]),
       itemTemplate: host.item,
       getID: (row: Row) => row.id,
       emptyMessage: '',
-      state: signal(MnCollectionState.RETRIEVED),
+      state,
       canSearch: false,
       onItemClick: (row: Row) => clicked.push(row),
-    } as ListDataSource<Row>;
-    fixture.detectChanges();
+    } as ListDataSource<Row>);
+    await fixture.whenStable();
   });
 
-  it('opens an item with Enter and with Space, and stops Space from scrolling', () => {
+  it('opens an item with Enter and with Space, and stops Space from scrolling', async () => {
     press(items()[0], 'Enter');
     const space = press(items()[0], ' ');
 
@@ -309,7 +297,7 @@ describe('MnList (keyboard activation)', () => {
     expect(space.defaultPrevented).toBeTrue();
   });
 
-  it('leaves other keys and keys pressed inside the item alone', () => {
+  it('leaves other keys and keys pressed inside the item alone', async () => {
     press(items()[0], 'Tab');
     const inner = items()[0].querySelector('span') as HTMLElement;
     const event = press(inner, ' ');
@@ -322,15 +310,15 @@ describe('MnList (keyboard activation)', () => {
    * Loading is announced: skeletons are aria-hidden, so the collection keeps a status region whose
    * text switches to the loading label and back, and marks its body busy while it loads.
    */
-  it('announces loading through a status region and marks the body busy (list)', () => {
-    host.dataSource = { ...host.dataSource, state: signal(MnCollectionState.LOADING) };
-    fixture.detectChanges();
+  it('announces loading through a status region and marks the body busy (list)', async () => {
+    state.set(MnCollectionState.LOADING);
+    await fixture.whenStable();
     const status: HTMLElement = fixture.nativeElement.querySelector('[role="status"]');
     expect(status.textContent?.trim()).toBe('Loading');
     expect(fixture.nativeElement.querySelector('[aria-busy="true"]')).not.toBeNull();
 
-    host.dataSource = { ...host.dataSource, state: signal(MnCollectionState.RETRIEVED) };
-    fixture.detectChanges();
+    state.set(MnCollectionState.RETRIEVED);
+    await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('[role="status"]').textContent?.trim()).toBe('');
     expect(fixture.nativeElement.querySelector('[aria-busy="true"]')).toBeNull();
   });
@@ -348,8 +336,8 @@ describe('MnList item hover', () => {
    * Renders the list over one row with the given data-source overrides.
    * @param extra Fields to merge over the defaults.
    */
-  function render(extra: Partial<ListDataSource<Row>> = {}): void {
-    host.dataSource = {
+  async function render(extra: Partial<ListDataSource<Row>> = {}): Promise<void> {
+    host.dataSource.set({
       rows: signal<Row[]>([{ id: '1', name: 'Alpha' }]),
       itemTemplate: host.item,
       getID: (row: Row) => row.id,
@@ -357,8 +345,8 @@ describe('MnList item hover', () => {
       state: signal(MnCollectionState.RETRIEVED),
       canSearch: false,
       ...extra,
-    } as ListDataSource<Row>;
-    fixture.detectChanges();
+    } as ListDataSource<Row>);
+    await fixture.whenStable();
   }
 
   /** The rendered list item. */
@@ -370,15 +358,15 @@ describe('MnList item hover', () => {
     host = fixture.componentInstance;
   });
 
-  it('leaves an item that does nothing on click plain', () => {
-    render();
+  it('leaves an item that does nothing on click plain', async () => {
+    await render();
 
     expect(item().classList).not.toContain('hover:bg-base-200');
     expect(item().classList).not.toContain('cursor-pointer');
   });
 
-  it('washes and points at an item that opens something', () => {
-    render({ onItemClick: () => undefined });
+  it('washes and points at an item that opens something', async () => {
+    await render({ onItemClick: () => undefined });
 
     expect(item().classList).toContain('hover:bg-base-200');
     expect(item().classList).toContain('cursor-pointer');

@@ -1,8 +1,8 @@
-import {ComponentFixture, fakeAsync, TestBed, tick} from '@angular/core/testing';
+import {Component, signal} from '@angular/core';
+import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {HttpClientTestingModule} from '@angular/common/http/testing';
 import {Validators} from '@angular/forms';
-import {By} from '@angular/platform-browser';
-import {LucideHeart, LucideTrash2} from '@lucide/angular';
+import {LucideDynamicIcon, LucideHeart, LucideIconData, LucideTrash2} from '@lucide/angular';
 import {
   ActionStyle,
   ConfirmationModalConfig,
@@ -15,6 +15,17 @@ import {
   ModalKind,
 } from 'mn-angular-lib';
 
+/** Renders one icon on its own, to compare an action button's icon against. */
+@Component({
+  standalone: true,
+  imports: [LucideDynamicIcon],
+  template: '<svg [lucideIcon]="icon()"></svg>',
+})
+class IconReferenceComponent {
+  /** The icon to draw. */
+  readonly icon = signal<LucideIconData>(MN_MODAL_ACTION_ICONS.confirm);
+}
+
 function createMockModalRef(): MnModalRef<boolean> {
   return {
     close: jasmine.createSpy('close'),
@@ -24,95 +35,134 @@ function createMockModalRef(): MnModalRef<boolean> {
 }
 
 describe('MnConfirmationBodyComponent', () => {
-  let component: MnConfirmationBodyComponent<boolean>;
   let fixture: ComponentFixture<MnConfirmationBodyComponent<boolean>>;
   let mockModalRef: MnModalRef<boolean>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [MnConfirmationBodyComponent, HttpClientTestingModule],
+      imports: [MnConfirmationBodyComponent, HttpClientTestingModule, IconReferenceComponent],
     }).compileComponents();
   });
 
-  function setup(config: Partial<ConfirmationModalConfig> = {}) {
+  /** Renders the body for a confirmation config, as the modal shell feeds it. */
+  async function setup(config: Partial<ConfirmationModalConfig> = {}): Promise<void> {
     fixture = TestBed.createComponent(MnConfirmationBodyComponent) as unknown as ComponentFixture<MnConfirmationBodyComponent<boolean>>;
-    component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = {
+    fixture.componentRef.setInput('config', {
       kind: ModalKind.CONFIRMATION,
       message: 'Are you sure?',
       ...config,
-    } as ConfirmationModalConfig;
-    component.modalRef = mockModalRef;
-    fixture.detectChanges();
+    } as ConfirmationModalConfig);
+    fixture.componentRef.setInput('modalRef', mockModalRef);
+    await fixture.whenStable();
   }
 
-  it('should display the message', () => {
-    setup({ message: 'Delete this item?' });
-    expect(component.config.message).toBe('Delete this item?');
+  /** The rendered text, whitespace collapsed. */
+  function text(): string {
+    return (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ').trim();
+  }
+
+  /** The action buttons: cancel first, confirm last. */
+  function cancelButton(): HTMLButtonElement {
+    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button[mnButton]');
+    return buttons[buttons.length - 2];
+  }
+
+  /** The confirm button. */
+  function confirmButton(): HTMLButtonElement {
+    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button[mnButton]');
+    return buttons[buttons.length - 1];
+  }
+
+  /** Lets a click's async handler and the following render settle. */
+  async function settle(): Promise<void> {
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve));
+    await fixture.whenStable();
+  }
+
+  /** The markup a given icon renders as on its own. */
+  function iconMarkup(icon: LucideIconData): string {
+    const ref = TestBed.createComponent(IconReferenceComponent);
+    ref.componentInstance.icon.set(icon);
+    ref.detectChanges();
+    const markup = (ref.nativeElement as HTMLElement).querySelector('svg')!.innerHTML;
+    ref.destroy();
+    return markup;
+  }
+
+  /** The markup of a button's leading icon, or null without one. */
+  function buttonIcon(button: HTMLButtonElement): string | null {
+    return button.querySelector('svg')?.innerHTML ?? null;
+  }
+
+  it('displays the message', async () => {
+    await setup({ message: 'Delete this item?' });
+    expect(text()).toContain('Delete this item?');
   });
 
-  it('confirm() should close with COMPLETED reason', async () => {
-    setup();
-    await component.confirm();
+  it('closes with true on confirm', async () => {
+    await setup();
+    confirmButton().click();
+    await settle();
     expect(mockModalRef.close).toHaveBeenCalledWith(true);
   });
 
-  it('cancel() should dismiss with CANCELLED reason', () => {
-    setup();
-    component.cancel();
+  it('dismisses as CANCELLED on cancel', async () => {
+    await setup();
+    cancelButton().click();
     expect(mockModalRef.dismiss).toHaveBeenCalledWith(ModalCloseReason.CANCELLED);
   });
 
-  it('cancel() should use custom reason when provided', () => {
-    setup({
-      cancel: {
-        label: 'Nope',
-        reason: ModalCloseReason.DISMISSED,
-      },
-    });
-    component.cancel();
+  it('dismisses with the configured cancel reason', async () => {
+    await setup({ cancel: { label: 'Nope', reason: ModalCloseReason.DISMISSED } });
+    cancelButton().click();
     expect(mockModalRef.dismiss).toHaveBeenCalledWith(ModalCloseReason.DISMISSED);
   });
 
-  it('confirm() should call confirm handler if provided', async () => {
+  it('runs the confirm handler with the result before closing', async () => {
     const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve()) };
-    setup({
-      confirm: { label: 'Yes', handler },
-    });
-    await component.confirm();
+    await setup({ confirm: { label: 'Yes', handler } });
+
+    confirmButton().click();
+    await settle();
+
     expect(handler.handle).toHaveBeenCalledWith(true);
+    expect(mockModalRef.close).toHaveBeenCalledWith(true);
   });
 
   it('keeps the dialog open and re-enables confirm when the handler returns false', async () => {
     const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve(false)) };
-    setup({ confirm: { label: 'Yes', handler } });
+    await setup({ confirm: { label: 'Yes', handler } });
 
-    await component.confirm();
+    confirmButton().click();
+    await settle();
 
     expect(handler.handle).toHaveBeenCalledWith(true);
     expect(mockModalRef.close).not.toHaveBeenCalled();
-    expect(component.isConfirming).toBeFalse();
-    expect(component.isConfirmDisabled).toBeFalse();
+    expect(confirmButton().disabled).toBeFalse();
 
     handler.handle.and.returnValue(Promise.resolve());
-    await component.confirm();
+    confirmButton().click();
+    await settle();
     expect(handler.handle).toHaveBeenCalledTimes(2);
     expect(mockModalRef.close).toHaveBeenCalledWith(true);
   });
 
   it('unlocks and rethrows when the handler throws', async () => {
     const handler = {
-      handle: jasmine.createSpy('handle').and.returnValue(Promise.reject(new Error('rejected'))),
+      handle: jasmine.createSpy('handle').and.callFake(() => Promise.reject(new Error('rejected'))),
     };
-    setup({ confirm: { label: 'Yes', handler } });
+    await setup({ confirm: { label: 'Yes', handler } });
 
-    await expectAsync(component.confirm()).toBeRejectedWithError('rejected');
+    // The rejection is the caller's to see, so it comes back from confirm() itself.
+    await expectAsync(fixture.componentInstance.confirm()).toBeRejectedWithError('rejected');
+    await settle();
     expect(mockModalRef.close).not.toHaveBeenCalled();
-    expect(component.isConfirming).toBeFalse();
+    expect(confirmButton().disabled).toBeFalse();
   });
 
-  it('ignores a second confirm while the handler is in flight (oYcJjCHT / lTsL0JFj)', fakeAsync(() => {
+  it('ignores a second confirm while the handler is in flight (oYcJjCHT / lTsL0JFj)', async () => {
     let release!: () => void;
     const handler = {
       handle: jasmine.createSpy('handle').and.returnValue(
@@ -121,141 +171,116 @@ describe('MnConfirmationBodyComponent', () => {
         }),
       ),
     };
-    setup({ confirm: { label: 'Remove', handler } });
+    await setup({ confirm: { label: 'Remove', handler } });
 
-    const first = component.confirm();
-    const second = component.confirm();
-    tick();
+    confirmButton().click();
+    await settle();
+    expect(confirmButton().disabled).toBeTrue();
+    // A double click that slips through before the disabled state paints.
+    void fixture.componentInstance.confirm();
     expect(handler.handle).toHaveBeenCalledTimes(1);
-    expect(component.isConfirmDisabled).toBeTrue();
 
     release();
-    tick();
-    void first;
-    void second;
+    await settle();
     expect(mockModalRef.close).toHaveBeenCalledTimes(1);
-  }));
-
-  it('should return correct confirm label', () => {
-    setup({ confirm: { label: 'Delete' } });
-    expect(component.confirmLabel).toBe('Delete');
   });
 
-  it('should return default confirm label when not set', () => {
-    setup();
-    expect(component.confirmLabel).toBe('Confirm');
+  it('labels the actions from the config, falling back to Confirm and Cancel', async () => {
+    await setup({ confirm: { label: 'Delete' }, cancel: { label: 'Keep' } });
+    expect(confirmButton().textContent!.trim()).toBe('Delete');
+    expect(cancelButton().textContent!.trim()).toBe('Keep');
+
+    await setup();
+    expect(confirmButton().textContent!.trim()).toBe('Confirm');
+    expect(cancelButton().textContent!.trim()).toBe('Cancel');
   });
 
-  it('should return correct cancel label', () => {
-    setup({ cancel: { label: 'Keep' } });
-    expect(component.cancelLabel).toBe('Keep');
+  it('marks the tone on the body and shows a warning icon only for warning and danger', async () => {
+    const root = (): HTMLElement => (fixture.nativeElement as HTMLElement).firstElementChild as HTMLElement;
+
+    await setup({ tone: ConfirmationTone.DANGER });
+    expect(root().classList).toContain('tone-danger');
+    expect(root().querySelector('.bg-red-100')).not.toBeNull();
+
+    await setup({ tone: ConfirmationTone.WARNING });
+    expect(root().classList).toContain('tone-warning');
+    expect(root().querySelector('.bg-amber-100')).not.toBeNull();
+
+    await setup({ tone: ConfirmationTone.DEFAULT });
+    expect(root().classList).toContain('tone-default');
+    expect(root().querySelector('.rounded-full')).toBeNull();
   });
 
-  it('should return default cancel label when not set', () => {
-    setup();
-    expect(component.cancelLabel).toBe('Cancel');
+  it('colours the actions by their style', async () => {
+    await setup();
+    expect(confirmButton().classList).toContain('bg-primary'); // PRIMARY: filled primary
+    expect(cancelButton().classList).toContain('border-secondary'); // SECONDARY: outlined
+
+    await setup({
+      confirm: { label: 'Delete', style: ActionStyle.DANGER },
+      cancel: { label: 'Back', style: ActionStyle.GHOST },
+    });
+    expect(confirmButton().classList).toContain('bg-error'); // DANGER: filled error
+    expect(cancelButton().classList).toContain('text-secondary'); // GHOST: text only
+    expect(cancelButton().classList).not.toContain('border-secondary');
   });
 
-  it('should return correct tone class for DANGER', () => {
-    setup({ tone: ConfirmationTone.DANGER });
-    expect(component.toneClass).toBe('tone-danger');
-  });
-
-  it('should return correct tone class for WARNING', () => {
-    setup({ tone: ConfirmationTone.WARNING });
-    expect(component.toneClass).toBe('tone-warning');
-  });
-
-  it('should return default tone class', () => {
-    setup({ tone: ConfirmationTone.DEFAULT });
-    expect(component.toneClass).toBe('tone-default');
-  });
-
-  it('should map ActionStyle to button color correctly', () => {
-    setup();
-    expect(component.getButtonColor(ActionStyle.PRIMARY)).toBe('primary');
-    expect(component.getButtonColor(ActionStyle.DANGER)).toBe('danger');
-    expect(component.getButtonColor(ActionStyle.GHOST)).toBe('secondary');
-    expect(component.getButtonColor(ActionStyle.SECONDARY)).toBe('secondary');
-  });
-
-  it('should map ActionStyle to button variant correctly', () => {
-    setup();
-    expect(component.getButtonVariant(ActionStyle.PRIMARY)).toBe('fill');
-    expect(component.getButtonVariant(ActionStyle.DANGER)).toBe('fill');
-    expect(component.getButtonVariant(ActionStyle.GHOST)).toBe('text');
-    expect(component.getButtonVariant(ActionStyle.SECONDARY)).toBe('outline');
-  });
-
-  it('should disable confirm button if hybrid form is invalid', fakeAsync(() => {
-    setup({
+  it('disables confirm until the hybrid form is valid', async () => {
+    await setup({
       fields: [
         {
           kind: FieldKind.TEXT,
           key: 'reason',
           label: 'Reason',
-          validators: [Validators.required]
-        }
-      ]
+          validators: [Validators.required],
+        },
+      ],
     });
-    tick(); // for initial status emit
-    fixture.detectChanges();
+    await settle();
+    expect(confirmButton().disabled).toBeTrue();
 
-    const buttons = fixture.debugElement.queryAll(By.css('button'));
-    const confirmBtn = buttons[1];
-    expect(confirmBtn.nativeElement.disabled).toBeTrue();
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('mn-form-body input')!;
+    input.value = 'Some reason';
+    input.dispatchEvent(new Event('input'));
+    await settle();
 
-    // Fill the form
-    component.formBody!.form.get('reason')!.setValue('Some reason');
-    fixture.detectChanges();
+    expect(confirmButton().disabled).toBeFalse();
 
-    expect(component.confirmButtonStatus).toBe('VALID');
-    fixture.detectChanges();
+    confirmButton().click();
+    await settle();
+    expect(mockModalRef.close).toHaveBeenCalledWith(jasmine.objectContaining({ reason: 'Some reason' }) as never);
+  });
 
-    expect(confirmBtn.nativeElement.disabled).toBeFalse();
-  }));
-
-  it('should enable confirm button immediately if no fields', () => {
-    setup({ message: 'Just a message' });
-    const buttons = fixture.debugElement.queryAll(By.css('button'));
-    const confirmBtn = buttons[1];
-    expect(confirmBtn.nativeElement.disabled).toBeFalse();
-    expect(component.confirmButtonStatus).toBe('VALID');
+  it('enables confirm immediately when there are no fields', async () => {
+    await setup({ message: 'Just a message' });
+    expect(confirmButton().disabled).toBeFalse();
   });
 
   describe('action icons', () => {
-    it('defaults the confirm icon to check and the cancel icon to cross', () => {
-      setup();
-      expect(component.confirmIcon).toBe(MN_MODAL_ACTION_ICONS.confirm);
-      expect(component.cancelIcon).toBe(MN_MODAL_ACTION_ICONS.cancel);
+    it('defaults the confirm icon to check and the cancel icon to cross', async () => {
+      await setup();
+      expect(buttonIcon(confirmButton())).toBe(iconMarkup(MN_MODAL_ACTION_ICONS.confirm));
+      expect(buttonIcon(cancelButton())).toBe(iconMarkup(MN_MODAL_ACTION_ICONS.cancel));
     });
 
-    it('uses the trash icon for a DANGER-styled confirm button', () => {
-      setup({confirm: {label: 'Delete', style: ActionStyle.DANGER}});
-      expect(component.confirmIcon).toBe(MN_MODAL_ACTION_ICONS.danger);
+    it('uses the trash icon for a DANGER-styled confirm button', async () => {
+      await setup({confirm: {label: 'Delete', style: ActionStyle.DANGER}});
+      expect(buttonIcon(confirmButton())).toBe(iconMarkup(MN_MODAL_ACTION_ICONS.danger));
     });
 
-    it('lets a per-action icon override the default', () => {
-      setup({
+    it('lets a per-action icon override the default', async () => {
+      await setup({
         confirm: {label: 'Yes', icon: LucideHeart.icon},
         cancel: {label: 'No', icon: LucideTrash2.icon},
       });
-      expect(component.confirmIcon).toBe(LucideHeart.icon);
-      expect(component.cancelIcon).toBe(LucideTrash2.icon);
+      expect(buttonIcon(confirmButton())).toBe(iconMarkup(LucideHeart.icon));
+      expect(buttonIcon(cancelButton())).toBe(iconMarkup(LucideTrash2.icon));
     });
 
-    it('renders a leading icon svg on each action button by default', () => {
-      setup();
-      const icons = fixture.debugElement.queryAll(By.css('button svg'));
-      expect(icons.length).toBe(2);
-    });
-
-    it('renders no icons when showActionIcons is false', () => {
-      setup({showActionIcons: false});
-      expect(component.confirmIcon).toBeNull();
-      expect(component.cancelIcon).toBeNull();
-      const icons = fixture.debugElement.queryAll(By.css('button svg'));
-      expect(icons.length).toBe(0);
+    it('renders no icons when showActionIcons is false', async () => {
+      await setup({showActionIcons: false});
+      expect(buttonIcon(confirmButton())).toBeNull();
+      expect(buttonIcon(cancelButton())).toBeNull();
     });
   });
 });

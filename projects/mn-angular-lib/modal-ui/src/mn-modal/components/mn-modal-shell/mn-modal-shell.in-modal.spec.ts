@@ -1,5 +1,5 @@
 import {Component, inject, TemplateRef, ViewChild} from '@angular/core';
-import {fakeAsync, TestBed, tick} from '@angular/core/testing';
+import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {HttpClientTestingModule} from '@angular/common/http/testing';
 import {By} from '@angular/platform-browser';
 import {MnModalShellComponent} from './mn-modal-shell.component';
@@ -59,26 +59,31 @@ describe('MnModalShellComponent MN_IN_MODAL', () => {
     }).compileComponents();
   });
 
+  /** Renders a shell for `config` and waits for the custom body host, which attaches on a timeout. */
+  async function renderShell(config: ModalConfig): Promise<ComponentFixture<MnModalShellComponent>> {
+    const fixture = TestBed.createComponent(MnModalShellComponent);
+    fixture.componentRef.setInput('config', config);
+    fixture.componentRef.setInput('modalRef', {dismiss: () => undefined} as unknown as MnModalRef);
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve));
+    await fixture.whenStable();
+    return fixture;
+  }
+
   it('is false outside a modal', () => {
     expect(TestBed.inject(MN_IN_MODAL)).toBeFalse();
   });
 
-  it('is true for a custom body rendered by the shell', fakeAsync(() => {
+  it('is true for a custom body rendered by the shell', async () => {
     const config = ModalBuilder.custom().title('T').component(ProbeComponent).build() as unknown as ModalConfig;
-    const fixture = TestBed.createComponent(MnModalShellComponent);
-    fixture.componentInstance.config = config;
-    fixture.componentInstance.modalRef = {dismiss: () => undefined} as unknown as MnModalRef;
-    fixture.detectChanges();
-    // The custom body host attaches its component on a timeout after init.
-    tick();
-    fixture.detectChanges();
+    const fixture = await renderShell(config);
 
     const probe = fixture.debugElement.query(By.directive(ProbeComponent));
     expect(probe).not.toBeNull();
     expect((probe.componentInstance as ProbeComponent).inModal).toBeTrue();
-  }));
+  });
 
-  it('is true for an ng-template body declared outside the shell', fakeAsync(() => {
+  it('is true for an ng-template body declared outside the shell', async () => {
     const host = TestBed.createComponent(TemplateBodyHostComponent);
     host.detectChanges();
 
@@ -86,15 +91,10 @@ describe('MnModalShellComponent MN_IN_MODAL', () => {
       .title('T')
       .template(host.componentInstance.body)
       .build() as unknown as ModalConfig;
-    const fixture = TestBed.createComponent(MnModalShellComponent);
-    fixture.componentInstance.config = config;
-    fixture.componentInstance.modalRef = {dismiss: () => undefined} as unknown as MnModalRef;
-    fixture.detectChanges();
-    tick();
-    fixture.detectChanges();
+    const fixture = await renderShell(config);
 
     const probe = fixture.debugElement.query(By.directive(TemplateProbeComponent));
     expect(probe).not.toBeNull();
     expect((probe.componentInstance as TemplateProbeComponent).inModal).toBeTrue();
-  }));
+  });
 });

@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
@@ -36,130 +36,133 @@ async function settleObservers(): Promise<void> {
   }
 }
 
+/** Host that binds a tab bar the way a page does and records what it announces. */
+@Component({
+  standalone: true,
+  imports: [MnTabComponent],
+  template: `<mn-tab
+    [dataSource]="ds()"
+    [scrollable]="scrollable()"
+    (activeChange)="emitted.push($event)"
+  ></mn-tab>`,
+})
+class HostComponent {
+  /** The tabs the bar renders. */
+  readonly ds = signal<MnTabDataSource>(dataSource([]));
+  /** Whether the bar scrolls sideways. */
+  readonly scrollable = signal(true);
+  /** Every tab the bar announced, in order. */
+  readonly emitted: MnTabItem[] = [];
+}
+
+/**
+ * Creates the host after the testing module is configured.
+ * @param ds - The data source to start with.
+ */
+async function render(ds: MnTabDataSource): Promise<ComponentFixture<HostComponent>> {
+  const fixture = TestBed.createComponent(HostComponent);
+  fixture.componentInstance.ds.set(ds);
+  await fixture.whenStable();
+  return fixture;
+}
+
+/**
+ * The rendered tab elements, in order.
+ * @param fixture - The rendered host.
+ */
+function tabElements(fixture: ComponentFixture<HostComponent>): HTMLElement[] {
+  return Array.from(fixture.nativeElement.querySelectorAll('[role="tab"]'));
+}
+
+/**
+ * The label of the tab marked selected, or undefined when none is.
+ * @param fixture - The rendered host.
+ */
+function selected(fixture: ComponentFixture<HostComponent>): string | undefined {
+  return fixture.nativeElement
+    .querySelector('[role="tab"][aria-selected="true"]')
+    ?.textContent?.trim();
+}
+
 describe('MnTabComponent', () => {
-  let fixture: ComponentFixture<MnTabComponent>;
-  let component: MnTabComponent;
+  let fixture: ComponentFixture<HostComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [MnTabComponent],
+      imports: [HostComponent],
       providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
     }).compileComponents();
-
-    fixture = TestBed.createComponent(MnTabComponent);
-    component = fixture.componentInstance;
   });
 
-  it('selects the default tab once items are known', () => {
-    component.dataSource = dataSource(['One', 'Two']);
-    fixture.detectChanges();
+  it('selects the default tab once items are known', async () => {
+    fixture = await render(dataSource(['One', 'Two']));
 
-    expect(component.currentActive).toBe(component.dataSource.items[0]);
+    expect(selected(fixture)).toBe('One');
   });
 
-  it('selects the default tab when items load after the first render', () => {
+  it('selects the default tab when items load after the first render', async () => {
     // The data source starts empty (data not yet fetched).
-    component.dataSource = dataSource([]);
-    fixture.detectChanges();
-    expect(component.currentActive).toBeUndefined();
+    fixture = await render(dataSource([]));
+    expect(selected(fixture)).toBeUndefined();
 
-    // Items arrive in place, mirroring an async fetch resolving.
-    component.dataSource.items = dataSource(['One', 'Two']).items;
-    fixture.detectChanges();
+    fixture.componentInstance.ds.set(dataSource(['One', 'Two']));
+    await fixture.whenStable();
 
-    expect(component.currentActive).toBe(component.dataSource.items[0]);
+    expect(selected(fixture)).toBe('One');
   });
 
-  it('re-resolves the active tab when the items array is rebuilt', () => {
-    component.dataSource = dataSource(['One']);
-    fixture.detectChanges();
-    const stale = component.currentActive;
+  it('clears the selection when every tab goes away', async () => {
+    fixture = await render(dataSource(['One', 'Two']));
 
-    // Rebuild with brand-new item objects (e.g. permission-dependent tabs).
-    component.dataSource.items = dataSource(['One', 'Two', 'Three']).items;
-    fixture.detectChanges();
+    fixture.componentInstance.ds.set(dataSource([]));
+    await fixture.whenStable();
+    expect(selected(fixture)).toBeUndefined();
 
-    expect(component.currentActive).not.toBe(stale);
-    expect(component.currentActive).toBe(component.dataSource.items[0]);
+    fixture.componentInstance.ds.set(dataSource(['Three', 'Four'], 1));
+    await fixture.whenStable();
+
+    expect(selected(fixture)).toBe('Four');
   });
 
-  it('re-resolves the active tab when the whole data source is replaced', () => {
-    component.dataSource = dataSource(['One']);
-    fixture.detectChanges();
+  it('honours a non-zero default active index', async () => {
+    fixture = await render(dataSource(['One', 'Two', 'Three'], 2));
 
-    // The consumer swaps in a new data source object after permissions resolve.
-    component.dataSource = dataSource(['One', 'Two']);
-    fixture.detectChanges();
-
-    expect(component.currentActive).toBe(component.dataSource.items[0]);
-    expect(component.dataSource.items.length).toBe(2);
+    expect(selected(fixture)).toBe('Three');
   });
 
-  it('honours a non-zero default active index', () => {
-    component.dataSource = dataSource(['One', 'Two', 'Three'], 2);
-    fixture.detectChanges();
+  it('falls back to the first tab when the default index is out of range', async () => {
+    fixture = await render(dataSource(['One', 'Two'], 5));
 
-    expect(component.currentActive).toBe(component.dataSource.items[2]);
+    expect(selected(fixture)).toBe('One');
   });
 
-  it('falls back to the first tab when the default index is out of range', () => {
-    component.dataSource = dataSource(['One', 'Two'], 5);
-    fixture.detectChanges();
-
-    expect(component.currentActive).toBe(component.dataSource.items[0]);
-  });
-
-  it('keeps the user selection across change-detection passes', () => {
-    component.dataSource = dataSource(['One', 'Two', 'Three']);
-    fixture.detectChanges();
-
-    const second = component.dataSource.items[1];
-    component.setActive(second);
-    fixture.detectChanges();
-
-    expect(component.currentActive).toBe(second);
-  });
-
-  it('emits, activates and deactivates when switching tabs', () => {
+  it('emits, activates and deactivates when a tab is clicked', async () => {
     const onClick = jasmine.createSpy('onClick');
     const onDeactivate = jasmine.createSpy('onDeactivate');
     const items: MnTabItem[] = [
       { label: 'One', onDeactivate },
       { label: 'Two', onClick },
     ];
-    component.dataSource = { items, defaultActive: 0 };
-    fixture.detectChanges();
+    fixture = await render({ items, defaultActive: 0 });
 
-    const emitted: MnTabItem[] = [];
-    component.activeChange.subscribe((item) => emitted.push(item));
-
-    component.setActive(items[1]);
+    tabElements(fixture)[1].click();
+    await fixture.whenStable();
 
     expect(onDeactivate).toHaveBeenCalledTimes(1);
     expect(onClick).toHaveBeenCalledTimes(1);
-    expect(emitted).toEqual([items[1]]);
-    expect(component.currentActive).toBe(items[1]);
+    expect(fixture.componentInstance.emitted).toEqual([items[1]]);
+    expect(selected(fixture)).toBe('Two');
   });
 
-  it('does nothing when re-selecting the already active tab', () => {
+  it('does nothing when the already active tab is clicked again', async () => {
     const onClick = jasmine.createSpy('onClick');
-    const items: MnTabItem[] = [{ label: 'One', onClick }];
-    component.dataSource = { items, defaultActive: 0 };
-    fixture.detectChanges();
+    fixture = await render({ items: [{ label: 'One', onClick }], defaultActive: 0 });
 
-    const emit = jasmine.createSpy('emit');
-    component.activeChange.subscribe(emit);
-
-    component.setActive(items[0]);
+    tabElements(fixture)[0].click();
 
     expect(onClick).not.toHaveBeenCalled();
-    expect(emit).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.emitted).toEqual([]);
   });
-
-  /** The rendered tab elements, in order. */
-  function tabElements(): HTMLElement[] {
-    return Array.from(fixture.nativeElement.querySelectorAll('[role="tab"]'));
-  }
 
   /**
    * Presses a key on a tab the way a browser delivers it: a cancelable keydown on the tab.
@@ -167,90 +170,85 @@ describe('MnTabComponent', () => {
    * @param key - The KeyboardEvent key value.
    * @returns The dispatched event, to check whether the tab bar claimed it.
    */
-  function press(tab: HTMLElement, key: string): KeyboardEvent {
+  async function press(tab: HTMLElement, key: string): Promise<KeyboardEvent> {
     const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
     tab.dispatchEvent(event);
-    fixture.detectChanges();
+    await fixture.whenStable();
     return event;
   }
 
-  it('keeps one Tab stop per bar, on the active tab', () => {
-    component.dataSource = dataSource(['One', 'Two', 'Three'], 1);
-    fixture.detectChanges();
+  it('keeps one Tab stop per bar, on the active tab', async () => {
+    fixture = await render(dataSource(['One', 'Two', 'Three'], 1));
 
-    expect(tabElements().map((tab) => tab.getAttribute('tabindex'))).toEqual(['-1', '0', '-1']);
+    expect(tabElements(fixture).map((tab) => tab.getAttribute('tabindex'))).toEqual([
+      '-1',
+      '0',
+      '-1',
+    ]);
   });
 
-  it('moves to and activates the next and previous tab with the arrow keys, wrapping at the ends', () => {
-    component.dataSource = dataSource(['One', 'Two', 'Three']);
-    fixture.detectChanges();
+  it('moves to and activates the next and previous tab with the arrow keys, wrapping at the ends', async () => {
+    fixture = await render(dataSource(['One', 'Two', 'Three']));
+    const tabs = (): HTMLElement[] => tabElements(fixture);
 
-    const right = press(tabElements()[0], 'ArrowRight');
+    const right = await press(tabs()[0], 'ArrowRight');
     expect(right.defaultPrevented).toBeTrue();
-    expect(component.currentActive?.label).toBe('Two');
-    expect(document.activeElement).toBe(tabElements()[1]);
-    expect(tabElements().map((tab) => tab.getAttribute('tabindex'))).toEqual(['-1', '0', '-1']);
+    expect(selected(fixture)).toBe('Two');
+    expect(document.activeElement).toBe(tabs()[1]);
+    expect(tabs().map((tab) => tab.getAttribute('tabindex'))).toEqual(['-1', '0', '-1']);
 
-    press(tabElements()[1], 'ArrowRight');
-    press(tabElements()[2], 'ArrowRight');
-    expect(component.currentActive?.label).toBe('One');
-    expect(document.activeElement).toBe(tabElements()[0]);
+    await press(tabs()[1], 'ArrowRight');
+    await press(tabs()[2], 'ArrowRight');
+    expect(selected(fixture)).toBe('One');
+    expect(document.activeElement).toBe(tabs()[0]);
 
-    press(tabElements()[0], 'ArrowLeft');
-    expect(component.currentActive?.label).toBe('Three');
-    expect(document.activeElement).toBe(tabElements()[2]);
+    await press(tabs()[0], 'ArrowLeft');
+    expect(selected(fixture)).toBe('Three');
+    expect(document.activeElement).toBe(tabs()[2]);
   });
 
-  it('jumps to the first and last tab with Home and End', () => {
-    component.dataSource = dataSource(['One', 'Two', 'Three'], 1);
-    fixture.detectChanges();
+  it('jumps to the first and last tab with Home and End', async () => {
+    fixture = await render(dataSource(['One', 'Two', 'Three'], 1));
+    const tabs = (): HTMLElement[] => tabElements(fixture);
 
-    press(tabElements()[1], 'End');
-    expect(component.currentActive?.label).toBe('Three');
-    expect(document.activeElement).toBe(tabElements()[2]);
+    await press(tabs()[1], 'End');
+    expect(selected(fixture)).toBe('Three');
+    expect(document.activeElement).toBe(tabs()[2]);
 
-    press(tabElements()[2], 'Home');
-    expect(component.currentActive?.label).toBe('One');
-    expect(document.activeElement).toBe(tabElements()[0]);
+    await press(tabs()[2], 'Home');
+    expect(selected(fixture)).toBe('One');
+    expect(document.activeElement).toBe(tabs()[0]);
   });
 
-  it('activates the focused tab with Enter and Space on keydown, so Space does not scroll', () => {
-    component.dataSource = dataSource(['One', 'Two', 'Three']);
-    fixture.detectChanges();
+  it('activates the focused tab with Enter and Space on keydown, so Space does not scroll', async () => {
+    fixture = await render(dataSource(['One', 'Two', 'Three']));
+    const tabs = (): HTMLElement[] => tabElements(fixture);
 
-    press(tabElements()[2], 'Enter');
-    expect(component.currentActive?.label).toBe('Three');
+    await press(tabs()[2], 'Enter');
+    expect(selected(fixture)).toBe('Three');
 
-    const space = press(tabElements()[1], ' ');
-    expect(component.currentActive?.label).toBe('Two');
+    const space = await press(tabs()[1], ' ');
+    expect(selected(fixture)).toBe('Two');
     expect(space.defaultPrevented).toBeTrue();
   });
 
-  it('leaves other keys alone, so Tab still leaves the bar', () => {
-    component.dataSource = dataSource(['One', 'Two']);
-    fixture.detectChanges();
+  it('leaves other keys alone, so Tab still leaves the bar', async () => {
+    fixture = await render(dataSource(['One', 'Two']));
 
-    const tab = press(tabElements()[0], 'Tab');
+    const tab = await press(tabElements(fixture)[0], 'Tab');
     expect(tab.defaultPrevented).toBeFalse();
-    expect(component.currentActive?.label).toBe('One');
+    expect(selected(fixture)).toBe('One');
   });
 
-  it('paints the edge fade when tabs arrive after init, without a resize or scroll event', async () => {
-    component.dataSource = dataSource([]);
-    fixture.detectChanges();
+  /**
+   * Lays the rendered row out inline the way the Tailwind classes would (Karma loads no
+   * stylesheet), in a wrapper of `width` pixels, and returns the scroll wrapper.
+   * @param width - Wrapper width in pixels.
+   */
+  function layOut(width: number): HTMLElement {
     const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
-    wrapper.style.width = '120px';
-    wrapper.style.overflowX = 'auto';
-    expect(wrapper.style.maskImage).toBe('');
-
-    component.dataSource = dataSource([
-      'Eerste tabblad',
-      'Tweede tabblad',
-      'Derde tabblad',
-      'Vierde tabblad',
-    ]);
-    fixture.detectChanges();
-    // Karma runs without the Tailwind stylesheet, so lay the row out inline the way the classes would.
+    wrapper.style.width = `${width}px`;
+    wrapper.style.overflowX = fixture.componentInstance.scrollable() ? 'auto' : 'hidden';
     const row: HTMLElement = wrapper.querySelector('[role="tablist"]')!;
     row.style.display = 'flex';
     row.querySelectorAll<HTMLElement>('[role="tab"]').forEach((tab) => {
@@ -258,6 +256,19 @@ describe('MnTabComponent', () => {
       tab.style.flex = '0 0 auto';
       tab.style.padding = '0 1rem';
     });
+    return wrapper;
+  }
+
+  const LONG_LABELS = ['Eerste tabblad', 'Tweede tabblad', 'Derde tabblad', 'Vierde tabblad'];
+
+  it('paints the edge fade when tabs arrive after init, without a resize or scroll event', async () => {
+    fixture = await render(dataSource([]));
+    const wrapper = layOut(120);
+    expect(wrapper.style.maskImage).toBe('');
+
+    fixture.componentInstance.ds.set(dataSource(LONG_LABELS));
+    await fixture.whenStable();
+    layOut(120);
     // The wrapper's box is unchanged, only its scrollable extent grew: the observers on the tabs
     // have to notice it, no resize or scroll event of the wrapper itself.
     await settleObservers();
@@ -267,8 +278,7 @@ describe('MnTabComponent', () => {
   });
 
   it('does not read layout on a plain change-detection pass', async () => {
-    component.dataSource = dataSource(['One', 'Two', 'Three']);
-    fixture.detectChanges();
+    fixture = await render(dataSource(['One', 'Two', 'Three']));
     await settleObservers();
     const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
     const scrollWidth = spyOnProperty(wrapper, 'scrollWidth').and.callThrough();
@@ -282,22 +292,13 @@ describe('MnTabComponent', () => {
   });
 
   it('re-evaluates the edge fade when a tab is removed', async () => {
-    component.dataSource = dataSource(['Eerste tabblad', 'Tweede tabblad', 'Derde tabblad']);
-    fixture.detectChanges();
-    const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
-    wrapper.style.width = '120px';
-    wrapper.style.overflowX = 'auto';
-    const row: HTMLElement = wrapper.querySelector('[role="tablist"]')!;
-    row.style.display = 'flex';
-    row.querySelectorAll<HTMLElement>('[role="tab"]').forEach((tab) => {
-      tab.style.whiteSpace = 'nowrap';
-      tab.style.flex = '0 0 auto';
-    });
+    fixture = await render(dataSource(LONG_LABELS.slice(0, 3)));
+    const wrapper = layOut(120);
     await settleObservers();
     expect(wrapper.style.maskImage).toContain('linear-gradient');
 
-    component.dataSource = dataSource(['A']);
-    fixture.detectChanges();
+    fixture.componentInstance.ds.set(dataSource(['A']));
+    await fixture.whenStable();
     await settleObservers();
 
     expect(wrapper.style.maskImage).toBe('');
@@ -305,27 +306,15 @@ describe('MnTabComponent', () => {
 
   describe('scroll chevrons', () => {
     /**
-     * Renders the given tabs in a wrapper of `width` pixels, laid out inline the way the Tailwind
-     * classes would (Karma has no stylesheet), and returns the scroll wrapper.
+     * Renders the given tabs laid out in a wrapper of `width` pixels and returns the wrapper.
      * @param labels - Tab labels to render.
      * @param width - Wrapper width in pixels.
      */
     async function renderBar(labels: string[], width: number): Promise<HTMLElement> {
-      component.dataSource = dataSource(labels);
-      fixture.detectChanges();
-      const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
-      wrapper.style.width = `${width}px`;
-      wrapper.style.overflowX = component.scrollable ? 'auto' : 'hidden';
-      const row: HTMLElement = wrapper.querySelector('[role="tablist"]')!;
-      row.style.display = 'flex';
-      row.querySelectorAll<HTMLElement>('[role="tab"]').forEach((tab) => {
-        tab.style.whiteSpace = 'nowrap';
-        tab.style.flex = '0 0 auto';
-        tab.style.padding = '0 1rem';
-      });
-      fixture.detectChanges();
+      fixture = await render(dataSource(labels));
+      const wrapper = layOut(width);
       await settleObservers();
-      fixture.detectChanges();
+      await fixture.whenStable();
       return wrapper;
     }
 
@@ -337,7 +326,12 @@ describe('MnTabComponent', () => {
       return fixture.nativeElement.querySelector(`[data-mn-tab-scroll="${edge}"]`);
     }
 
-    const LONG_LABELS = ['Eerste tabblad', 'Tweede tabblad', 'Derde tabblad', 'Vierde tabblad'];
+    /** Scrolls the wrapper to its far end the way a user's swipe would. */
+    async function scrollToEnd(wrapper: HTMLElement): Promise<void> {
+      wrapper.scrollLeft = wrapper.scrollWidth;
+      wrapper.dispatchEvent(new Event('scroll'));
+      await fixture.whenStable();
+    }
 
     it('renders no chevron when every tab fits', async () => {
       await renderBar(['One', 'Two'], 800);
@@ -354,11 +348,7 @@ describe('MnTabComponent', () => {
     });
 
     it('swaps to the start chevron once the bar is scrolled to its end', async () => {
-      const wrapper = await renderBar(LONG_LABELS, 120);
-
-      wrapper.scrollLeft = wrapper.scrollWidth;
-      wrapper.dispatchEvent(new Event('scroll'));
-      fixture.detectChanges();
+      await scrollToEnd(await renderBar(LONG_LABELS, 120));
 
       expect(chevron('start')).not.toBeNull();
       expect(chevron('end')).toBeNull();
@@ -372,7 +362,8 @@ describe('MnTabComponent', () => {
       chevron('end')!.click();
       expect(scrollBy).toHaveBeenCalledWith(jasmine.objectContaining({ left: 90 }));
 
-      component.scrollTabs(-1);
+      await scrollToEnd(wrapper);
+      chevron('start')!.click();
       expect(scrollBy).toHaveBeenCalledWith(jasmine.objectContaining({ left: -90 }));
     });
 
@@ -385,8 +376,13 @@ describe('MnTabComponent', () => {
     });
 
     it('renders no chevron on a bar that is not scrollable', async () => {
-      component.scrollable = false;
-      await renderBar(LONG_LABELS, 120);
+      fixture = TestBed.createComponent(HostComponent);
+      fixture.componentInstance.scrollable.set(false);
+      fixture.componentInstance.ds.set(dataSource(LONG_LABELS));
+      await fixture.whenStable();
+      layOut(120);
+      await settleObservers();
+      await fixture.whenStable();
 
       expect(chevron('start')).toBeNull();
       expect(chevron('end')).toBeNull();
@@ -395,15 +391,13 @@ describe('MnTabComponent', () => {
 });
 
 describe('MnTabComponent URL sync', () => {
-  let fixture: ComponentFixture<MnTabComponent>;
-  let component: MnTabComponent;
+  let fixture: ComponentFixture<HostComponent>;
   let navigate: jasmine.Spy;
   let queryParams: BehaviorSubject<ParamMap>;
 
   /**
-   * Boots the component against a stubbed router whose query string starts at
-   * `params`, so tab restoration and URL writes can be asserted without a real
-   * navigation.
+   * Configures a stubbed router whose query string starts at `params`, so tab restoration and
+   * URL writes can be asserted without a real navigation.
    * @param params - Query parameters the URL starts with.
    */
   async function setup(params: Record<string, string> = {}): Promise<void> {
@@ -419,7 +413,7 @@ describe('MnTabComponent URL sync', () => {
     };
 
     await TestBed.configureTestingModule({
-      imports: [MnTabComponent],
+      imports: [HostComponent],
       providers: [
         provideHttpClient(withXhr()),
         provideHttpClientTesting(),
@@ -427,187 +421,153 @@ describe('MnTabComponent URL sync', () => {
         { provide: ActivatedRoute, useValue: route },
       ],
     }).compileComponents();
-
-    fixture = TestBed.createComponent(MnTabComponent);
-    component = fixture.componentInstance;
   }
 
-  /** Lets the deferred restore announcement run. */
-  async function flushRestore(): Promise<void> {
-    await Promise.resolve();
-  }
+  /**
+   * The navigation the bar asks for when it writes `key` under `param`.
+   * @param param - The query parameter name.
+   * @param key - The tab's URL key.
+   */
+  const urlWrite = (param: string, key: string): unknown[] => [
+    [],
+    { queryParams: { [param]: key }, queryParamsHandling: 'merge', replaceUrl: true },
+  ];
 
-  it('restores the tab the URL names, slugging the label key', async () => {
+  it('restores the tab the URL names, slugging the label key, and announces it', async () => {
     await setup({ tab: 'tab-invites' });
     const onClick = jasmine.createSpy('onClick');
     const items: MnTabItem[] = [
       { label: 'members.tabMembers' },
       { label: 'members.tabInvites', onClick },
     ];
-    const emitted: MnTabItem[] = [];
-    component.dataSource = { items, defaultActive: 0 };
-    component.activeChange.subscribe((item) => emitted.push(item));
-    fixture.detectChanges();
+    fixture = await render({ items, defaultActive: 0 });
 
-    expect(component.currentActive).toBe(items[1]);
-
+    expect(selected(fixture)).toBe('members.tabInvites');
     // The consumer renders the default tab, so a restore has to announce itself.
-    await flushRestore();
     expect(onClick).toHaveBeenCalledTimes(1);
-    expect(emitted).toEqual([items[1]]);
+    expect(fixture.componentInstance.emitted).toEqual([items[1]]);
   });
 
   it('stays quiet when the URL names the tab that is default anyway', async () => {
     await setup({ tab: 'one' });
     const onClick = jasmine.createSpy('onClick');
-    const emit = jasmine.createSpy('emit');
-    component.dataSource = {
-      items: [{ label: 'One', onClick }, { label: 'Two' }],
-      defaultActive: 0,
-    };
-    component.activeChange.subscribe(emit);
-    fixture.detectChanges();
-    await flushRestore();
+    fixture = await render({ items: [{ label: 'One', onClick }, { label: 'Two' }], defaultActive: 0 });
 
     expect(onClick).not.toHaveBeenCalled();
-    expect(emit).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.emitted).toEqual([]);
   });
 
   it('ignores a URL value that names no tab, leaving the default standing', async () => {
     await setup({ tab: 'gone' });
-    component.dataSource = dataSource(['One', 'Two']);
-    fixture.detectChanges();
-    await flushRestore();
+    fixture = await render(dataSource(['One', 'Two']));
 
-    expect(component.currentActive).toBe(component.dataSource.items[0]);
+    expect(selected(fixture)).toBe('One');
   });
 
   it('writes the clicked tab to the query string, replacing the history entry', async () => {
     await setup();
-    component.dataSource = dataSource(['One', 'Two']);
-    fixture.detectChanges();
+    fixture = await render(dataSource(['One', 'Two']));
 
-    component.setActive(component.dataSource.items[1]);
+    tabElements(fixture)[1].click();
 
-    expect(navigate).toHaveBeenCalledWith([], {
-      queryParams: { tab: 'two' },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+    expect(navigate).toHaveBeenCalledWith(...urlWrite('tab', 'two'));
   });
 
   it('prefers an explicit id over the slugged label', async () => {
     await setup({ tab: 'entrants' });
-    const items: MnTabItem[] = [
-      { label: 'matches.hub.tab.overview', id: 'overview' },
-      { label: 'matches.hub.tab.deelnemers', id: 'entrants' },
-    ];
-    component.dataSource = { items, defaultActive: 0 };
-    fixture.detectChanges();
-
-    expect(component.currentActive).toBe(items[1]);
-
-    component.setActive(items[0]);
-    expect(navigate).toHaveBeenCalledWith([], {
-      queryParams: { tab: 'overview' },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
+    fixture = await render({
+      items: [
+        { label: 'matches.hub.tab.overview', id: 'overview' },
+        { label: 'matches.hub.tab.deelnemers', id: 'entrants' },
+      ],
+      defaultActive: 0,
     });
+
+    expect(selected(fixture)).toBe('matches.hub.tab.deelnemers');
+
+    tabElements(fixture)[0].click();
+    expect(navigate).toHaveBeenCalledWith(...urlWrite('tab', 'overview'));
   });
 
   it('uses the configured parameter name', async () => {
     await setup({ tab: 'two', sub: 'three' });
-    component.dataSource = { ...dataSource(['One', 'Two', 'Three']), urlParam: 'sub' };
-    fixture.detectChanges();
+    fixture = await render({ ...dataSource(['One', 'Two', 'Three']), urlParam: 'sub' });
 
     // `tab` belongs to another tab bar on the page; only `sub` is ours.
-    expect(component.currentActive).toBe(component.dataSource.items[2]);
+    expect(selected(fixture)).toBe('Three');
 
-    component.setActive(component.dataSource.items[0]);
-    expect(navigate).toHaveBeenCalledWith([], {
-      queryParams: { sub: 'one' },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+    tabElements(fixture)[0].click();
+    expect(navigate).toHaveBeenCalledWith(...urlWrite('sub', 'one'));
   });
 
   it('stays out of the URL entirely when urlParam is false', async () => {
     await setup({ tab: 'two' });
-    component.dataSource = { ...dataSource(['One', 'Two']), urlParam: false };
-    fixture.detectChanges();
-    await flushRestore();
+    fixture = await render({ ...dataSource(['One', 'Two']), urlParam: false });
 
-    expect(component.currentActive).toBe(component.dataSource.items[0]);
+    expect(selected(fixture)).toBe('One');
 
-    component.setActive(component.dataSource.items[1]);
+    tabElements(fixture)[1].click();
     expect(navigate).not.toHaveBeenCalled();
   });
 
   it('follows a URL change made after render, as a back button or deep link does', async () => {
     await setup({ tab: 'one' });
     const onClick = jasmine.createSpy('onClick');
-    const items: MnTabItem[] = [{ label: 'One' }, { label: 'Two', onClick }];
-    component.dataSource = { items, defaultActive: 0 };
-    fixture.detectChanges();
+    fixture = await render({ items: [{ label: 'One' }, { label: 'Two', onClick }], defaultActive: 0 });
 
+    // The URL moves with no click landing on this component; nothing forces a render here,
+    // because forcing one is exactly what would hide a missing markForCheck.
     queryParams.next(convertToParamMap({ tab: 'two' }));
+    await fixture.whenStable();
 
-    expect(component.currentActive).toBe(items[1]);
+    expect(selected(fixture)).toBe('Two');
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the clicked tab when the consumer rebuilds items before the URL lands', async () => {
     await setup();
-    component.dataSource = dataSource(['One', 'Two']);
-    fixture.detectChanges();
+    fixture = await render(dataSource(['One', 'Two']));
+    // The navigation is still in flight: the URL says nothing yet while the consumer reacts.
+    navigate.and.returnValue(new Promise<boolean>(() => undefined));
 
-    // The click is announced synchronously, but the navigation it triggers is
-    // not: the stubbed URL still says nothing while the consumer reacts.
-    component.setActive(component.dataSource.items[1]);
-    component.dataSource = dataSource(['One', 'Two']);
-    fixture.detectChanges();
+    tabElements(fixture)[1].click();
+    fixture.componentInstance.ds.set(dataSource(['One', 'Two']));
+    await fixture.whenStable();
 
-    expect(component.currentActive).toBe(component.dataSource.items[1]);
+    expect(selected(fixture)).toBe('Two');
   });
 
   it('announces a restored tab once, not on every items rebuild', async () => {
     await setup({ tab: 'two' });
     const onClick = jasmine.createSpy('onClick');
-    component.dataSource = {
+    /** A fresh copy of the same two tabs, as a computed data source would produce. */
+    const rebuild = (): MnTabDataSource => ({
       items: [{ label: 'One' }, { label: 'Two', onClick }],
       defaultActive: 0,
-    };
-    fixture.detectChanges();
-    await flushRestore();
+    });
+    fixture = await render(rebuild());
     expect(onClick).toHaveBeenCalledTimes(1);
 
     // A consumer whose data source is a computed rebuilds its items on any
     // unrelated change (a badge count, say); the same tab must not reload.
-    component.dataSource = {
-      items: [{ label: 'One' }, { label: 'Two', onClick }],
-      defaultActive: 0,
-    };
-    fixture.detectChanges();
-    await flushRestore();
+    fixture.componentInstance.ds.set(rebuild());
+    await fixture.whenStable();
 
     expect(onClick).toHaveBeenCalledTimes(1);
-    expect(component.currentActive).toBe(component.dataSource.items[1]);
+    expect(selected(fixture)).toBe('Two');
   });
 
   it('numbers repeated slugs so every tab still round-trips', async () => {
     await setup({ tab: 'open-2' });
-    const items: MnTabItem[] = [{ label: 'requests.open' }, { label: 'invites.open' }];
-    component.dataSource = { items, defaultActive: 0 };
-    fixture.detectChanges();
-
-    expect(component.currentActive).toBe(items[1]);
-
-    component.setActive(items[0]);
-    expect(navigate).toHaveBeenCalledWith([], {
-      queryParams: { tab: 'open' },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
+    fixture = await render({
+      items: [{ label: 'requests.open' }, { label: 'invites.open' }],
+      defaultActive: 0,
     });
+
+    expect(selected(fixture)).toBe('invites.open');
+
+    tabElements(fixture)[0].click();
+    expect(navigate).toHaveBeenCalledWith(...urlWrite('tab', 'open'));
   });
 });
 
@@ -615,12 +575,11 @@ describe('MnTabComponent URL sync', () => {
 @Component({
   selector: 'mn-lib-tab-host',
   imports: [MnTabComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
-  template: '<mn-tab [dataSource]="ds"></mn-tab>',
+  template: '<mn-tab [dataSource]="ds()"></mn-tab>',
 })
 class TabHostComponent {
   /** Two tabs, keyed off their labels. */
-  ds: MnTabDataSource = dataSource(['One', 'Two']);
+  readonly ds = signal<MnTabDataSource>(dataSource(['One', 'Two']));
 }
 
 describe('MnTabComponent URL sync (routed)', () => {
@@ -635,19 +594,17 @@ describe('MnTabComponent URL sync (routed)', () => {
   });
 
   /**
-   * Clicks the tab at `index` in the rendered bar.
+   * The rendered tabs of the routed bar.
    * @param harness - The routed harness the host is rendered in.
-   * @param index - Index of the tab to click.
    */
-  function clickTab(harness: RouterTestingHarness, index: number): void {
-    const tabs = harness.routeNativeElement?.querySelectorAll<HTMLElement>('[role="tab"]');
-    tabs?.[index].click();
+  function tabs(harness: RouterTestingHarness): HTMLElement[] {
+    return Array.from(harness.routeNativeElement?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
   }
 
   it('changes only the query string, keeping the path and other parameters', async () => {
     const harness = await RouterTestingHarness.create('/members?filter=open');
 
-    clickTab(harness, 1);
+    tabs(harness)[1].click();
     await harness.fixture.whenStable();
 
     expect(TestBed.inject(Router).url).toBe('/members?filter=open&tab=two');
@@ -655,10 +612,9 @@ describe('MnTabComponent URL sync (routed)', () => {
 
   it('marks the tab from the URL as selected on first render', async () => {
     const harness = await RouterTestingHarness.create('/members?tab=two');
-    harness.detectChanges();
+    await harness.fixture.whenStable();
 
-    const tabs = harness.routeNativeElement?.querySelectorAll<HTMLElement>('[role="tab"]');
-    expect(tabs?.[1].getAttribute('aria-selected')).toBe('true');
-    expect(tabs?.[0].getAttribute('aria-selected')).toBe('false');
+    expect(tabs(harness)[1].getAttribute('aria-selected')).toBe('true');
+    expect(tabs(harness)[0].getAttribute('aria-selected')).toBe('false');
   });
 });

@@ -53,12 +53,12 @@ describe('MnTable row actions', () => {
   }
 
   /** Renders the given actions and returns the inline action buttons, in DOM order. */
-  function renderActions(
+  async function renderActions(
     actions: MnTableRowAction<Row>[],
     overrides: Partial<ColumnDefinition<Row>> = {},
-  ): HTMLButtonElement[] {
-    fixture.componentInstance.dataSource = makeDataSource(actions, overrides);
-    fixture.detectChanges();
+  ): Promise<HTMLButtonElement[]> {
+    fixture.componentRef.setInput('dataSource', makeDataSource(actions, overrides));
+    await fixture.whenStable();
     // A dropdown's own trigger is also a button[mnButton]; exclude any so these assert on
     // the inline action buttons only.
     return Array.from(
@@ -75,8 +75,8 @@ describe('MnTable row actions', () => {
     fixture = TestBed.createComponent(MnTable<Row>);
   });
 
-  it('drops an action only for the rows its hidden predicate rejects', () => {
-    const buttons = renderActions([
+  it('drops an action only for the rows its hidden predicate rejects', async () => {
+    const buttons = await renderActions([
       { label: 'Deactivate', hidden: (row) => !row.active, run: () => undefined },
       { label: 'Delete', run: () => undefined },
     ]);
@@ -85,21 +85,21 @@ describe('MnTable row actions', () => {
     expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Deactivate', 'Delete', 'Delete']);
   });
 
-  it('leaves a row cell empty when every action is hidden for it', () => {
-    renderActions([{ label: 'Delete', hidden: (row) => !row.active, run: () => undefined }]);
+  it('leaves a row cell empty when every action is hidden for it', async () => {
+    await renderActions([{ label: 'Delete', hidden: (row) => !row.active, run: () => undefined }]);
 
     const actionCells = fixture.nativeElement.querySelectorAll('tbody tr td:nth-child(2)');
     expect(actionCells[0].textContent.trim()).toBe('Delete');
     expect(actionCells[1].textContent.trim()).toBe('');
   });
 
-  it('keeps an invisible, inert slot for a hidden keepSlot action so later actions line up', () => {
+  it('keeps an invisible, inert slot for a hidden keepSlot action so later actions line up', async () => {
     const actions: MnTableRowAction<Row>[] = [
       { label: 'Share', run: () => undefined },
       { label: 'People', hidden: (row) => !row.active, keepSlot: true, run: () => undefined },
       { label: 'Delete', run: () => undefined },
     ];
-    const buttons = renderActions(actions);
+    const buttons = await renderActions(actions);
 
     // Both rows render three buttons, so Delete is third on each.
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([
@@ -110,18 +110,11 @@ describe('MnTable row actions', () => {
     expect(placeholder.hasAttribute('inert')).toBeTrue();
     expect(placeholder.getAttribute('aria-hidden')).toBe('true');
     expect(buttons[1].classList).not.toContain('invisible');
-
-    // The ⋯ menu lists only what the row can actually do.
-    const menu = fixture.componentInstance.rowDropdownActions(
-      fixture.componentInstance.dataSource.columns[1],
-      DATA[1],
-    );
-    expect(menu.map((m) => m.label)).toEqual(['Share', 'Delete']);
   });
 
-  it('never runs a placeholder', () => {
+  it('never runs a placeholder', async () => {
     let ran = 0;
-    const buttons = renderActions([
+    const buttons = await renderActions([
       { label: 'People', hidden: (row) => !row.active, keepSlot: true, run: () => ran++ },
       { label: 'Delete', run: () => undefined },
     ]);
@@ -129,8 +122,8 @@ describe('MnTable row actions', () => {
     expect(ran).toBe(0);
   });
 
-  it('derives label and colour per row so one action can cover a flipped state', () => {
-    const buttons = renderActions([
+  it('derives label and colour per row so one action can cover a flipped state', async () => {
+    const buttons = await renderActions([
       {
         label: (row) => (row.active ? 'Deactivate' : 'Activate'),
         color: (row) => (row.active ? 'success' : 'danger'),
@@ -145,8 +138,8 @@ describe('MnTable row actions', () => {
     expect(buttons[0].className).not.toBe(buttons[1].className);
   });
 
-  it('renders a lucide data icon without the caller owning a template', () => {
-    renderActions([{ label: 'Edit', icon: LucidePencil.icon, run: () => undefined }]);
+  it('renders a lucide data icon without the caller owning a template', async () => {
+    await renderActions([{ label: 'Edit', icon: LucidePencil.icon, run: () => undefined }]);
 
     const svgs = fixture.nativeElement.querySelectorAll(
       'tbody button[mnButton]:not(mn-lib-dropdown *) svg',
@@ -156,8 +149,8 @@ describe('MnTable row actions', () => {
     expect(svgs[0].innerHTML.trim().length).toBeGreaterThan(0);
   });
 
-  it('derives the icon per row', () => {
-    renderActions([
+  it('derives the icon per row', async () => {
+    await renderActions([
       {
         label: 'Toggle',
         icon: (row) => (row.active ? LucideTrash2.icon : LucidePencil.icon),
@@ -172,8 +165,8 @@ describe('MnTable row actions', () => {
     expect(svgs[0].innerHTML).not.toBe(svgs[1].innerHTML);
   });
 
-  it("keeps the label as the accessible name and tooltip in 'icon' mode", () => {
-    const buttons = renderActions(
+  it("keeps the label as the accessible name and tooltip in 'icon' mode", async () => {
+    const buttons = await renderActions(
       [{ label: 'Edit', icon: LucidePencil.icon, run: () => undefined }],
       { actionsInline: 'icon' },
     );
@@ -183,18 +176,18 @@ describe('MnTable row actions', () => {
     expect(buttons[0].textContent?.trim()).toBe('');
   });
 
-  it("still shows the text in 'icon' mode when an action has no icon, so it is never blank", () => {
-    const buttons = renderActions([{ label: 'Edit', run: () => undefined }], {
+  it("still shows the text in 'icon' mode when an action has no icon, so it is never blank", async () => {
+    const buttons = await renderActions([{ label: 'Edit', run: () => undefined }], {
       actionsInline: 'icon',
     });
 
     expect(buttons[0].textContent?.trim()).toBe('Edit');
   });
 
-  it('renders every action inline on the wide table, with no ⋯ menu', () => {
+  it('renders every action inline on the wide table, with no ⋯ menu', async () => {
     // The grid only renders at 640px and wider, where the buttons fit; below that the
     // actions move into the row's detail sheet (covered by the row-mode spec).
-    const buttons = renderActions(
+    const buttons = await renderActions(
       [
         { label: 'Edit', icon: LucidePencil.icon, run: () => undefined },
         { label: 'Delete', icon: LucideTrash2.icon, run: () => undefined },
@@ -206,17 +199,17 @@ describe('MnTable row actions', () => {
     expect(fixture.nativeElement.querySelectorAll('tbody mn-lib-dropdown').length).toBe(0);
   });
 
-  it('invokes run with the row the action was chosen on', () => {
+  it('invokes run with the row the action was chosen on', async () => {
     const chosen: Row[] = [];
-    const buttons = renderActions([{ label: 'Delete', run: (row) => chosen.push(row) }]);
+    const buttons = await renderActions([{ label: 'Delete', run: (row) => chosen.push(row) }]);
 
     buttons[1].click();
 
     expect(chosen).toEqual([DATA[1]]);
   });
 
-  it('disables an action per row without hiding it', () => {
-    const buttons = renderActions([
+  it('disables an action per row without hiding it', async () => {
+    const buttons = await renderActions([
       { label: 'Delete', disabled: (row) => row.active, run: () => undefined },
     ]);
 

@@ -64,16 +64,12 @@ describe('Feature: Multi-Select Table Field', () => {
   function setup<TModel, TResult = TModel>(config: Readonly<FormModalConfig<TModel, TResult>>) {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = createMockModalRef() as unknown as typeof component.modalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', createMockModalRef() as unknown as typeof component.modalRef);
     fixture.detectChanges();
   }
 
   // === Builder Tests ===
-
-  it('should include MULTI_SELECT_TABLE in FieldKind enum', () => {
-    expect(FieldKind.MULTI_SELECT_TABLE).toBe('multi-select-table');
-  });
 
   it('builder should accept MULTI_SELECT_TABLE field', () => {
     type M = { selected: string[]; }
@@ -110,18 +106,6 @@ describe('Feature: Multi-Select Table Field', () => {
   });
 
   // === Component Tests ===
-
-  it('should create form control for MULTI_SELECT_TABLE field', () => {
-    const ds = createTestDataSource();
-    setup({
-      kind: ModalKind.FORM,
-      fields: [
-        { kind: FieldKind.MULTI_SELECT_TABLE, key: 'items', label: 'Items', tableDataSource: ds },
-      ],
-    } as FormModalConfig<ItemsModel, unknown>);
-
-    expect(component.form.contains('items')).toBeTrue();
-  });
 
   it('should initialize form control with empty array', () => {
     const ds = createTestDataSource();

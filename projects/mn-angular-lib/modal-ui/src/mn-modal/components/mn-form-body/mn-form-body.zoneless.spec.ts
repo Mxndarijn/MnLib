@@ -1,5 +1,4 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {HttpClientTestingModule} from '@angular/common/http/testing';
 import {
   FieldKind,
@@ -14,8 +13,7 @@ import {
 /**
  * Regression coverage for state this component mutates outside an Angular event handler.
  *
- * Consuming apps run zoneless, where a plain property write after an `await` (or from an
- * RxJS subscription) notifies nothing: the view is never marked dirty, so it keeps
+ * Zoneless, a plain property write after an `await` (or from an RxJS subscription) notifies nothing: the view is never marked dirty, so it keeps
  * rendering the stale value and `checkNoChanges` reports it as NG0100. These specs assert
  * the rendered DOM catches up, and deliberately never call `detectChanges()` after the
  * async work — forcing a render by hand would make them pass with the fix reverted.
@@ -28,13 +26,12 @@ function createMockModalRef(): MnModalRef<unknown> {
   } as unknown as MnModalRef<unknown>;
 }
 
-describe('MnFormBodyComponent (zoneless change detection)', () => {
+describe('MnFormBodyComponent async state', () => {
   let fixture: ComponentFixture<MnFormBodyComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MnFormBodyComponent, HttpClientTestingModule],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
   });
 
@@ -44,11 +41,11 @@ describe('MnFormBodyComponent (zoneless change detection)', () => {
    */
   function setup(config: Partial<FormModalConfig<unknown>>): void {
     fixture = TestBed.createComponent(MnFormBodyComponent);
-    fixture.componentInstance.config = {
+    fixture.componentRef.setInput('config', {
       kind: ModalKind.FORM,
       ...config,
-    } as unknown as FormModalConfig<unknown>;
-    fixture.componentInstance.modalRef = createMockModalRef();
+    } as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', createMockModalRef());
     fixture.autoDetectChanges();
   }
 
@@ -83,7 +80,6 @@ describe('MnFormBodyComponent (zoneless change detection)', () => {
     await submitted.catch(() => undefined);
     await fixture.whenStable();
 
-    expect(fixture.componentInstance.isSubmitting).toBeFalse();
     expect(submitButton().disabled)
       .withContext('a failed submit must leave the button usable so the action can be retried')
       .toBeFalse();
@@ -106,14 +102,12 @@ describe('MnFormBodyComponent (zoneless change detection)', () => {
     });
     await fixture.whenStable();
 
-    expect(fixture.componentInstance.isFieldLoading('tags')).toBeTrue();
     expect(fixture.nativeElement.querySelector('mn-lib-multi-select')).toBeNull();
 
     resolveOptions([{label: 'Red', value: 'red'}]);
     await loaded;
     await fixture.whenStable();
 
-    expect(fixture.componentInstance.isFieldLoading('tags')).toBeFalse();
     expect(fixture.nativeElement.querySelector('mn-lib-multi-select'))
       .withContext('the field must swap the spinner for the real control once options arrive')
       .not.toBeNull();

@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -9,18 +9,17 @@ import { MnStatTile } from './mn-stat-tile';
 @Component({
   standalone: true,
   imports: [MnStatTile],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
-    <mn-stat-tile [label]="label" [value]="value" [loading]="loading" [data]="{ color: 'success' }">
+    <mn-stat-tile [label]="label()" [value]="value()" [loading]="loading()" [data]="{ color: 'success' }">
       <i id="icon"></i>
       <b trailing id="trailing">+2</b>
     </mn-stat-tile>
   `,
 })
 class HostComponent {
-  label = 'Present';
-  value: string | number = 12;
-  loading = false;
+  readonly label = signal('Present');
+  readonly value = signal<string | number>(12);
+  readonly loading = signal(false);
 }
 
 describe('MnStatTile', () => {
@@ -65,16 +64,16 @@ describe('MnStatTile', () => {
     expect(tile.classList).toContain('flex-1');
   });
 
-  it('re-renders a formatted value', () => {
-    host.value = '€ 25,50';
-    fixture.detectChanges();
+  it('re-renders a formatted value', async () => {
+    host.value.set('€ 25,50');
+    await fixture.whenStable();
 
     expect(number().textContent?.trim()).toBe('€ 25,50');
   });
 
-  it('holds a skeleton in place of the number and the trailing content while loading', () => {
-    host.loading = true;
-    fixture.detectChanges();
+  it('holds a skeleton in place of the number and the trailing content while loading', async () => {
+    host.loading.set(true);
+    await fixture.whenStable();
     const el: HTMLElement = fixture.nativeElement;
 
     expect(number()).toBeNull();
@@ -85,11 +84,11 @@ describe('MnStatTile', () => {
     expect(el.querySelector('#icon')).not.toBeNull();
   });
 
-  it('swaps the skeleton for the number once loading ends', () => {
-    host.loading = true;
-    fixture.detectChanges();
-    host.loading = false;
-    fixture.detectChanges();
+  it('swaps the skeleton for the number once loading ends', async () => {
+    host.loading.set(true);
+    await fixture.whenStable();
+    host.loading.set(false);
+    await fixture.whenStable();
     const el: HTMLElement = fixture.nativeElement;
 
     expect(number().textContent?.trim()).toBe('12');

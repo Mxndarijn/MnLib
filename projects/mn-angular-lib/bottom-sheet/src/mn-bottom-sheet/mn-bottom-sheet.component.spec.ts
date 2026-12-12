@@ -1,5 +1,5 @@
-import { Component, ViewChild, ChangeDetectionStrategy } from '@angular/core';
-import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { Component, ViewChild, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MN_IN_MODAL } from 'mn-angular-lib/core';
 import { MnBottomSheet } from './mn-bottom-sheet.component';
 
@@ -10,15 +10,14 @@ import { MnBottomSheet } from './mn-bottom-sheet.component';
 @Component({
   standalone: true,
   imports: [MnBottomSheet],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <mn-bottom-sheet
-      [showBackdrop]="showBackdrop"
-      [showGrabber]="showGrabber"
-      [dismissible]="dismissible"
-      [minHeightPx]="minHeightPx"
-      [maxHeightVh]="maxHeightVh"
-      [containerClass]="containerClass"
+      [showBackdrop]="showBackdrop()"
+      [showGrabber]="showGrabber()"
+      [dismissible]="dismissible()"
+      [minHeightPx]="minHeightPx()"
+      [maxHeightVh]="maxHeightVh()"
+      [containerClass]="containerClass()"
       (dismiss)="dismissed = dismissed + 1"
     >
       <div class="projected-body">
@@ -30,24 +29,30 @@ import { MnBottomSheet } from './mn-bottom-sheet.component';
   `,
 })
 class HostComponent {
+  /** The sheet under test, for its programmatic `startClosing()`. */
   @ViewChild(MnBottomSheet) sheet!: MnBottomSheet;
-  showBackdrop = true;
-  showGrabber = true;
-  dismissible = true;
-  minHeightPx: number | null = null;
-  maxHeightVh = 80;
-  containerClass = '';
+  /** Bound to `showBackdrop`. */
+  readonly showBackdrop = signal(true);
+  /** Bound to `showGrabber`. */
+  readonly showGrabber = signal(true);
+  /** Bound to `dismissible`. */
+  readonly dismissible = signal(true);
+  /** Bound to `minHeightPx`. */
+  readonly minHeightPx = signal<number | null>(null);
+  /** Bound to `maxHeightVh`. */
+  readonly maxHeightVh = signal(80);
+  /** Bound to `containerClass`. */
+  readonly containerClass = signal('');
+  /** How many times `(dismiss)` fired. */
   dismissed = 0;
 }
 
-/** A synthetic pointer event good enough for the handlers (they read a small surface). */
-function ptr(clientY: number, timeStamp: number): PointerEvent {
-  return {
-    clientY,
-    timeStamp,
-    pointerId: 1,
-    target: { closest: () => null, setPointerCapture: () => undefined },
-  } as unknown as PointerEvent;
+/** The exit-animation fallback the sheet waits for when no `transitionend` fires. */
+const EXIT_FALLBACK_MS = 700;
+
+/** Lets the promise chain after a resolved exit run (dismiss is emitted in a `.then`). */
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
 describe('MnBottomSheet', () => {
@@ -64,16 +69,36 @@ describe('MnBottomSheet', () => {
     return el;
   }
 
+  /** The sheet container. */
   function container(): HTMLElement | null {
     return sheetEl().querySelector('.mn-sheet-container');
   }
 
+  /** The dimming backdrop. */
   function backdrop(): HTMLElement | null {
     return sheetEl().querySelector('.mn-sheet-backdrop');
   }
 
+  /** The drag grabber. A synthetic pointer id cannot really be captured, so capture is stubbed. */
   function grabber(): HTMLElement | null {
-    return sheetEl().querySelector('.cursor-grab');
+    const el = sheetEl().querySelector<HTMLElement>('.cursor-grab');
+    if (el) el.setPointerCapture = () => undefined;
+    return el;
+  }
+
+  /** Whether the sheet is playing (or has played) its exit. */
+  function isDismissing(): boolean {
+    return sheetEl().classList.contains('is-dismissing');
+  }
+
+  /**
+   * Dispatches a real pointer event with a pinned timestamp, so the flick velocity the sheet
+   * measures does not depend on how fast the test runs.
+   */
+  function pointer(target: HTMLElement, type: string, clientY: number, timeStamp: number): void {
+    const event = new PointerEvent(type, { clientY, pointerId: 1, bubbles: true });
+    Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+    target.dispatchEvent(event);
   }
 
   /** Forces the viewport to the narrow width the swipe gesture requires to arm. */
@@ -100,109 +125,124 @@ describe('MnBottomSheet', () => {
     expect(sheetEl().querySelector('.projected-body')).not.toBeNull();
   });
 
-  it('hides the backdrop when showBackdrop is false', () => {
-    host.showBackdrop = false;
-    fixture.detectChanges();
+  it('hides the backdrop when showBackdrop is false', async () => {
+    host.showBackdrop.set(false);
+    await fixture.whenStable();
     expect(backdrop()).toBeNull();
   });
 
-  it('hides the grabber when showGrabber is false', () => {
-    host.showGrabber = false;
-    fixture.detectChanges();
+  it('hides the grabber when showGrabber is false', async () => {
+    host.showGrabber.set(false);
+    await fixture.whenStable();
     expect(grabber()).toBeNull();
   });
 
-  it('applies the min-height floor and max-height cap to the container', () => {
-    host.minHeightPx = 240;
-    host.maxHeightVh = 92;
-    fixture.detectChanges();
+  it('applies the min-height floor and max-height cap to the container', async () => {
+    host.minHeightPx.set(240);
+    host.maxHeightVh.set(92);
+    await fixture.whenStable();
     expect(container()!.style.minHeight).toBe('240px');
     expect(container()!.style.maxHeight).toBe('92vh');
   });
 
-  it('passes containerClass through to the sheet container', () => {
-    host.containerClass = 'modal-container';
-    fixture.detectChanges();
+  it('passes containerClass through to the sheet container', async () => {
+    host.containerClass.set('modal-container');
+    await fixture.whenStable();
     expect(container()!.classList.contains('modal-container')).toBeTrue();
   });
 
-  it('follows the finger while dragging and snaps back on a short, slow drag', () => {
-    forceNarrow();
-    const sheet = host.sheet;
+  describe('swipe to dismiss', () => {
+    beforeEach(() => {
+      forceNarrow();
+      jasmine.clock().install();
+    });
 
-    sheet.onSheetPointerDown(ptr(500, 0));
-    expect(sheet.isDraggingSheet).toBeTrue();
+    afterEach(() => jasmine.clock().uninstall());
 
-    sheet.onSheetPointerMove(ptr(560, 200)); // 60px, well under the 150px threshold
-    expect(sheet.sheetDragY).toBe(60);
-    expect(container()!.style.transform).toBe('translateY(60px)');
-    expect(container()!.classList.contains('sheet-dragging')).toBeTrue();
+    it('follows the finger only during a drag and snaps back on a short, slow drag', () => {
+      const handle = grabber()!;
 
-    sheet.onSheetPointerUp();
-    expect(sheet.isDraggingSheet).toBeFalse();
-    expect(sheet.sheetDragY).toBe(0); // snapped back
-    expect(container()!.style.transform).toBe('');
-    expect(container()!.classList.contains('sheet-dragging')).toBeFalse();
-    expect(sheet.isDismissing).toBeFalse();
-    expect(host.dismissed).toBe(0);
+      pointer(handle, 'pointermove', 520, 0); // hover, no drag
+      expect(container()!.style.transform).toBe('');
+
+      pointer(handle, 'pointerdown', 500, 0);
+      expect(container()!.classList.contains('sheet-dragging')).toBeTrue();
+
+      pointer(handle, 'pointermove', 560, 100); // 60px, well under the 150px threshold
+      expect(container()!.style.transform).toBe('translateY(60px)');
+      pointer(handle, 'pointermove', 560, 200); // held still: no release velocity
+
+      pointer(handle, 'pointerup', 560, 200);
+      expect(container()!.style.transform).toBe(''); // snapped back
+      expect(container()!.classList.contains('sheet-dragging')).toBeFalse();
+      expect(isDismissing()).toBeFalse();
+
+      pointer(handle, 'pointermove', 600, 300); // after release
+      expect(container()!.style.transform).toBe('');
+      expect(host.dismissed).toBe(0);
+    });
+
+    it('dismisses on a drag past the distance threshold', async () => {
+      const handle = grabber()!;
+      pointer(handle, 'pointerdown', 500, 0);
+      pointer(handle, 'pointermove', 700, 400); // 200px > 150px threshold, 0.5 px/ms
+      pointer(handle, 'pointerup', 700, 400);
+
+      expect(isDismissing()).toBeTrue();
+      expect(host.dismissed).toBe(0); // only after the exit has played
+      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      await flushMicrotasks();
+      expect(host.dismissed).toBe(1);
+    });
+
+    it('dismisses on a fast downward flick even below the distance threshold', async () => {
+      const handle = grabber()!;
+      pointer(handle, 'pointerdown', 500, 0);
+      // 20px over 10ms => 2 px/ms, far above the 0.5 px/ms flick threshold, and 40px is past
+      // the 32px minimum flick distance.
+      pointer(handle, 'pointermove', 520, 10);
+      pointer(handle, 'pointermove', 540, 20);
+      pointer(handle, 'pointerup', 540, 20);
+
+      expect(isDismissing()).toBeTrue();
+      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      await flushMicrotasks();
+      expect(host.dismissed).toBe(1);
+    });
+
+    it('dismisses on a backdrop tap', async () => {
+      backdrop()!.click();
+      expect(isDismissing()).toBeTrue();
+      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      await flushMicrotasks();
+      expect(host.dismissed).toBe(1);
+    });
+
+    it('ignores gestures and backdrop taps when not dismissible', async () => {
+      host.dismissible.set(false);
+      await fixture.whenStable();
+
+      pointer(grabber()!, 'pointerdown', 500, 0);
+      expect(container()!.classList.contains('sheet-dragging')).toBeFalse();
+
+      backdrop()!.click();
+      expect(isDismissing()).toBeFalse();
+      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      await flushMicrotasks();
+      expect(host.dismissed).toBe(0);
+    });
+
+    it('startClosing resolves after playing the exit', async () => {
+      let resolved = false;
+      void host.sheet.startClosing().then(() => (resolved = true));
+      expect(isDismissing()).toBeTrue();
+      await flushMicrotasks();
+      expect(resolved).toBeFalse();
+      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      await flushMicrotasks();
+      expect(resolved).toBeTrue();
+    });
   });
-
-  it('dismisses on a drag past the distance threshold', fakeAsync(() => {
-    forceNarrow();
-    const sheet = host.sheet;
-
-    sheet.onSheetPointerDown(ptr(500, 0));
-    sheet.onSheetPointerMove(ptr(700, 400)); // 200px > 150px threshold
-    sheet.onSheetPointerUp();
-
-    expect(sheet.isDismissing).toBeTrue();
-    tick(700); // drain the exit fallback timer
-    expect(host.dismissed).toBe(1);
-  }));
-
-  it('dismisses on a fast downward flick even below the distance threshold', fakeAsync(() => {
-    forceNarrow();
-    const sheet = host.sheet;
-
-    sheet.onSheetPointerDown(ptr(500, 0));
-    // 40px over 20ms => 2 px/ms, far above the 0.5 px/ms flick threshold, and past the
-    // 32px minimum flick distance.
-    sheet.onSheetPointerMove(ptr(520, 10));
-    sheet.onSheetPointerMove(ptr(540, 20));
-    sheet.onSheetPointerUp();
-
-    expect(sheet.isDismissing).toBeTrue();
-    tick(700);
-    expect(host.dismissed).toBe(1);
-  }));
-
-  it('dismisses on a backdrop tap', fakeAsync(() => {
-    host.sheet.onBackdropClick();
-    expect(host.sheet.isDismissing).toBeTrue();
-    tick(700);
-    expect(host.dismissed).toBe(1);
-  }));
-
-  it('ignores gestures and backdrop taps when not dismissible', () => {
-    forceNarrow();
-    host.dismissible = false;
-    fixture.detectChanges();
-
-    host.sheet.onSheetPointerDown(ptr(500, 0));
-    expect(host.sheet.isDraggingSheet).toBeFalse();
-
-    host.sheet.onBackdropClick();
-    expect(host.sheet.isDismissing).toBeFalse();
-    expect(host.dismissed).toBe(0);
-  });
-
-  it('startClosing resolves after playing the exit', fakeAsync(() => {
-    let resolved = false;
-    host.sheet.startClosing().then(() => (resolved = true));
-    expect(host.sheet.isDismissing).toBeTrue();
-    tick(700);
-    expect(resolved).toBeTrue();
-  }));
 
   describe('placement', () => {
     it('relocates the host to document.body, out of any page scroll container', () => {
@@ -244,36 +284,6 @@ describe('MnBottomSheet', () => {
     });
   });
 
-  describe('drag listeners', () => {
-    /** Dispatches a real pointer event of the given type on an element. */
-    function pointer(target: HTMLElement, type: string, clientY: number): void {
-      target.dispatchEvent(new PointerEvent(type, { clientY, pointerId: 1, bubbles: true }));
-    }
-
-    it('only listens for pointer moves while a drag is live', () => {
-      forceNarrow();
-      const sheet = host.sheet;
-      const handle = grabber()!;
-      // A synthetic pointer id cannot really be captured; the capture itself is not under test.
-      handle.setPointerCapture = () => undefined;
-      const move = spyOn(sheet, 'onSheetPointerMove').and.callThrough();
-
-      pointer(handle, 'pointermove', 520); // hover, no drag
-      expect(move).not.toHaveBeenCalled();
-
-      pointer(handle, 'pointerdown', 500);
-      pointer(handle, 'pointermove', 540);
-      expect(move).toHaveBeenCalledTimes(1);
-      expect(container()!.style.transform).toBe('translateY(40px)');
-
-      pointer(handle, 'pointerup', 540);
-      // Back-to-back synthetic events read as a flick, so the release dismisses; what matters
-      // here is that a move after the release is no longer handled.
-      pointer(handle, 'pointermove', 600); // after release
-      expect(move).toHaveBeenCalledTimes(1);
-    });
-  });
-
   describe('keyboard and focus', () => {
     /** Presses a key on an element (bubbling to the document) and reports whether it was claimed. */
     function press(target: EventTarget, key: string, shiftKey = false): boolean {
@@ -298,26 +308,32 @@ describe('MnBottomSheet', () => {
       expect(document.activeElement).toBe(container());
     });
 
-    it('closes on Escape', fakeAsync(() => {
-      container()!.focus();
-      expect(press(container()!, 'Escape')).toBeTrue();
-      expect(host.sheet.isDismissing).toBeTrue();
-      tick(700);
-      expect(host.dismissed).toBe(1);
-    }));
+    it('closes on Escape', async () => {
+      jasmine.clock().install();
+      try {
+        container()!.focus();
+        expect(press(container()!, 'Escape')).toBeTrue();
+        expect(isDismissing()).toBeTrue();
+        jasmine.clock().tick(EXIT_FALLBACK_MS);
+        await flushMicrotasks();
+        expect(host.dismissed).toBe(1);
+      } finally {
+        jasmine.clock().uninstall();
+      }
+    });
 
-    it('ignores Escape when not dismissible', () => {
-      host.dismissible = false;
-      fixture.detectChanges();
+    it('ignores Escape when not dismissible', async () => {
+      host.dismissible.set(false);
+      await fixture.whenStable();
       container()!.focus();
       expect(press(container()!, 'Escape')).toBeFalse();
-      expect(host.sheet.isDismissing).toBeFalse();
+      expect(isDismissing()).toBeFalse();
     });
 
     it('leaves Escape to whatever has focus outside the sheet', () => {
       outside.focus();
       expect(press(outside, 'Escape')).toBeFalse();
-      expect(host.sheet.isDismissing).toBeFalse();
+      expect(isDismissing()).toBeFalse();
     });
 
     it('cycles Tab and Shift+Tab within the sheet', () => {
@@ -361,15 +377,14 @@ describe('MnBottomSheet inside an mn modal', () => {
 
   it('leaves Escape and initial focus to the modal shell', async () => {
     await fixture.whenStable();
-    const sheetContainer = document.body.querySelector<HTMLElement>(
-      ':scope > mn-bottom-sheet .mn-sheet-container',
-    )!;
+    const sheet = document.body.querySelector<HTMLElement>(':scope > mn-bottom-sheet')!;
+    const sheetContainer = sheet.querySelector<HTMLElement>('.mn-sheet-container')!;
     expect(document.activeElement).not.toBe(sheetContainer);
 
     sheetContainer.focus();
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     sheetContainer.dispatchEvent(event);
     expect(event.defaultPrevented).toBeFalse();
-    expect(fixture.componentInstance.sheet.isDismissing).toBeFalse();
+    expect(sheet.classList.contains('is-dismissing')).toBeFalse();
   });
 });

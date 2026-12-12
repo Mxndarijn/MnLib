@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -19,21 +19,20 @@ import { MnLanguageService } from 'mn-angular-lib/core';
 @Component({
   standalone: true,
   imports: [MnSelect, FormsModule],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: ` <div style="width: 56px">
-    <mn-lib-select [props]="props" [(ngModel)]="value"></mn-lib-select>
+    <mn-lib-select [props]="props()" [(ngModel)]="value"></mn-lib-select>
   </div>`,
 })
 class HostComponent {
-  props: MnSelectProps = {
+  readonly props = signal<MnSelectProps>({
     id: 'width-select',
     options: [5, 10, 25, 50].map((size) => ({ label: String(size), value: size })),
     searchable: false,
     mobileSheet: false,
     fullWidth: true,
     size: 'sm',
-  };
-  value: unknown = 50;
+  });
+  readonly value = signal<unknown>(50);
 }
 
 describe('MnSelect (panel width)', () => {
@@ -56,7 +55,6 @@ describe('MnSelect (panel width)', () => {
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(HostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
   });
 
@@ -70,7 +68,6 @@ describe('MnSelect (panel width)', () => {
   it('floors the panel at the trigger width instead of pinning it there', async () => {
     const trigger: HTMLElement = fixture.nativeElement.querySelector('[role="combobox"]');
     trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const panel = document.getElementById('width-select-listbox') as HTMLElement;

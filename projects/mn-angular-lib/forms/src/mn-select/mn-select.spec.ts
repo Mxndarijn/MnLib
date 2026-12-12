@@ -1,6 +1,6 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
+import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
 
 import { MnSelect } from './mn-select';
@@ -20,28 +20,32 @@ import { MnLanguageService } from 'mn-angular-lib/core';
  * instance, which is how they stay English in practice.
  */
 
+/** The props every test starts from. */
+const BASE_PROPS: MnSelectProps = {
+  id: 'test-select',
+  options: [
+    { label: 'Alpha', value: 'a' },
+    { label: 'Beta', value: 'b' },
+  ],
+  searchable: true,
+  mobileSheet: false,
+};
+
 /** Host rendering the select with whatever props a test assigns. */
 @Component({
   standalone: true,
-  imports: [MnSelect],
-  changeDetection: ChangeDetectionStrategy.Eager,
-  template: ` <mn-lib-select [props]="props"></mn-lib-select>`,
+  imports: [MnSelect, FormsModule],
+  template: ` <mn-lib-select [props]="props()" [ngModel]="value()"></mn-lib-select>`,
 })
 class HostComponent {
-  props: MnSelectProps = {
-    id: 'test-select',
-    options: [
-      { label: 'Alpha', value: 'a' },
-      { label: 'Beta', value: 'b' },
-    ],
-    searchable: true,
-    mobileSheet: false,
-  };
+  /** The select's props. */
+  readonly props = signal<MnSelectProps>(BASE_PROPS);
+  /** The value the form writes in. */
+  readonly value = signal<unknown>(null);
 }
 
 describe('MnSelect (own labels)', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let component: MnSelect;
 
   /** Translations the language stub reports as defined for the current test. */
   let bundle: Record<string, string>;
@@ -51,10 +55,9 @@ describe('MnSelect (own labels)', () => {
 
   /**
    * Builds the component with the current `bundle`/`config`.
-   * @param props Props merged over the host's defaults.
+   * @param props Props merged over the defaults.
    */
   async function build(props?: Partial<MnSelectProps>): Promise<void> {
-    TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
@@ -72,11 +75,30 @@ describe('MnSelect (own labels)', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(HostComponent);
-    if (props) {
-      fixture.componentInstance.props = { ...fixture.componentInstance.props, ...props };
-    }
-    fixture.detectChanges();
-    component = fixture.debugElement.query(By.directive(MnSelect)).componentInstance;
+    if (props) fixture.componentInstance.props.set({ ...BASE_PROPS, ...props });
+    await fixture.whenStable();
+  }
+
+  /** The text the closed trigger shows. */
+  const triggerText = (): string =>
+    (fixture.nativeElement.querySelector('[role="combobox"]') as HTMLElement).textContent!.trim();
+
+  /** The search box inside the open panel. */
+  const search = (): HTMLInputElement =>
+    document.getElementById('test-select-search') as HTMLInputElement;
+
+  /** Opens the panel with a click on the trigger. */
+  async function open(): Promise<void> {
+    (fixture.nativeElement.querySelector('[role="combobox"]') as HTMLElement).click();
+    await fixture.whenStable();
+  }
+
+  /** Types a query nobody matches and returns the line the empty list shows. */
+  async function emptyListText(): Promise<string> {
+    search().value = 'zzz';
+    search().dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    return document.getElementById('test-select-listbox')!.textContent!.trim();
   }
 
   beforeEach(() => {
@@ -91,10 +113,11 @@ describe('MnSelect (own labels)', () => {
 
   it('falls back to English when nothing is configured and no key is defined', async () => {
     await build();
+    expect(triggerText()).toBe('Select...');
 
-    expect(component.placeholderLabel).toBe('Select...');
-    expect(component.searchPlaceholderLabel).toBe('Search...');
-    expect(component.noOptionsLabel).toBe('No options found');
+    await open();
+    expect(search().placeholder).toBe('Search...');
+    expect(await emptyListText()).toBe('No options found');
   });
 
   it('uses the conventional keys once the app defines them', async () => {
@@ -104,37 +127,39 @@ describe('MnSelect (own labels)', () => {
       'mnSelect.noOptions': 'Geen opties gevonden',
     };
     await build();
+    expect(triggerText()).toBe('Selecteer...');
 
-    expect(component.placeholderLabel).toBe('Selecteer...');
-    expect(component.searchPlaceholderLabel).toBe('Zoeken...');
-    expect(component.noOptionsLabel).toBe('Geen opties gevonden');
+    await open();
+    expect(search().placeholder).toBe('Zoeken...');
+    expect(await emptyListText()).toBe('Geen opties gevonden');
   });
 
   it('prefers resolved config over the conventional key', async () => {
     bundle = { 'mnSelect.search': 'from key' };
     config = { searchPlaceholder: 'from config' };
     await build();
+    await open();
 
-    expect(component.searchPlaceholderLabel).toBe('from config');
+    expect(search().placeholder).toBe('from config');
   });
 
   it('prefers an explicit prop over both config and the key', async () => {
     bundle = { 'mnSelect.search': 'from key' };
     config = { searchPlaceholder: 'from config' };
     await build({ searchPlaceholder: 'from props' });
+    await open();
 
-    expect(component.searchPlaceholderLabel).toBe('from props');
+    expect(search().placeholder).toBe('from props');
   });
 
   it('shows the resolved placeholder in the trigger until an option is selected', async () => {
     bundle = { 'mnSelect.placeholder': 'Selecteer...' };
     await build();
+    expect(triggerText()).toBe('Selecteer...');
 
-    expect(component.displayText).toBe('Selecteer...');
+    fixture.componentInstance.value.set('a');
+    await fixture.whenStable();
 
-    component.writeValue('a');
-    fixture.detectChanges();
-
-    expect(component.displayText).toBe('Alpha');
+    expect(triggerText()).toBe('Alpha');
   });
 });

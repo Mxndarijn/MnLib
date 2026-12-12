@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  Input,
-  Type,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import { Component, Input, Type, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import {
@@ -56,13 +49,12 @@ class PlainRendererComponent implements CalendarEventData {
 @Component({
   standalone: true,
   imports: [CalendarEventComponent],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: '<mn-calendar-event [event]="event()" [customComponent]="renderer()"></mn-calendar-event>',
 })
 class HostComponent {
-  /** The event passed down; a signal so a zoneless fixture re-renders when it is set. */
+  /** The event passed down. */
   readonly event = signal(makeEvent('Training', 10));
-  /** Optional renderer override; a signal for the same reason. */
+  /** Optional renderer override. */
   readonly renderer = signal<Type<CalendarEventData> | undefined>(undefined);
 }
 
@@ -95,36 +87,33 @@ describe('CalendarEventComponent', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         { provide: CALENDAR_DATE_FORMATTER, useValue: hourFormatter },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(HostComponent);
   });
 
-  /** Runs change detection and lets the formatter's promises land. */
+  /** Renders and lets the formatter's promises land. */
   async function settle(): Promise<void> {
-    fixture.detectChanges();
     await fixture.whenStable();
     await new Promise((resolve) => setTimeout(resolve));
-    fixture.detectChanges();
     await fixture.whenStable();
   }
 
-  /** The default renderer currently on screen. */
-  function defaultRenderer(): CalendarEventDefaultComponent {
-    return fixture.debugElement.query(By.directive(CalendarEventDefaultComponent)).componentInstance;
+  /** The element of the renderer of type `type` on screen, or null. */
+  function rendered(type: Type<unknown>): HTMLElement | null {
+    return fixture.debugElement.query(By.directive(type))?.nativeElement ?? null;
   }
 
   it('updates the existing default renderer when a new copy of the event arrives', async () => {
     await settle();
-    const first = defaultRenderer();
+    const first = rendered(CalendarEventDefaultComponent);
     expect(fixture.nativeElement.textContent).toContain('10h - 11h');
 
     fixture.componentInstance.event.set({ ...makeEvent('Renamed', 14) });
     await settle();
 
-    expect(defaultRenderer()).toBe(first);
+    expect(rendered(CalendarEventDefaultComponent)).toBe(first);
     expect(fixture.nativeElement.textContent).toContain('Renamed');
     expect(fixture.nativeElement.textContent).toContain('14h - 15h');
   });
@@ -135,14 +124,15 @@ describe('CalendarEventComponent', () => {
     fixture.detectChanges();
 
     // Synchronously after the update, before any promise could resolve.
-    expect(defaultRenderer().formattedTime).toBe('10h - 11h');
+    expect(fixture.nativeElement.textContent).toContain('Copy');
+    expect(fixture.nativeElement.textContent).toContain('10h - 11h');
   });
 
   it('updates a custom renderer that declares `event` as an input', async () => {
     InputRendererComponent.created = 0;
     fixture.componentInstance.renderer.set(InputRendererComponent);
     await settle();
-    const first = fixture.debugElement.query(By.directive(InputRendererComponent)).componentInstance;
+    const first = rendered(InputRendererComponent);
 
     fixture.componentInstance.event.set(makeEvent('Second', 10));
     await settle();
@@ -150,30 +140,30 @@ describe('CalendarEventComponent', () => {
     await settle();
 
     expect(InputRendererComponent.created).toBe(1);
-    expect(fixture.debugElement.query(By.directive(InputRendererComponent)).componentInstance).toBe(first);
+    expect(rendered(InputRendererComponent)).toBe(first);
     expect(fixture.nativeElement.querySelector('.input-renderer').textContent).toBe('Third');
   });
 
   it('updates a custom renderer that takes `event` as a plain property', async () => {
     fixture.componentInstance.renderer.set(PlainRendererComponent);
     await settle();
-    const first = fixture.debugElement.query(By.directive(PlainRendererComponent)).componentInstance;
+    const first = rendered(PlainRendererComponent);
 
     fixture.componentInstance.event.set(makeEvent('Second', 10));
     await settle();
 
-    expect(fixture.debugElement.query(By.directive(PlainRendererComponent)).componentInstance).toBe(first);
+    expect(rendered(PlainRendererComponent)).toBe(first);
     expect(fixture.nativeElement.querySelector('.plain-renderer').textContent).toBe('Second');
   });
 
   it('recreates the renderer when its component type changes', async () => {
     await settle();
-    expect(fixture.debugElement.query(By.directive(CalendarEventDefaultComponent))).toBeTruthy();
+    expect(rendered(CalendarEventDefaultComponent)).toBeTruthy();
 
     fixture.componentInstance.renderer.set(InputRendererComponent);
     await settle();
 
-    expect(fixture.debugElement.query(By.directive(CalendarEventDefaultComponent))).toBeNull();
+    expect(rendered(CalendarEventDefaultComponent)).toBeNull();
     expect(fixture.nativeElement.querySelector('.input-renderer').textContent).toBe('Training');
   });
 });

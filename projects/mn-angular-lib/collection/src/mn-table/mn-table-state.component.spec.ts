@@ -46,31 +46,31 @@ describe('MnTable data lifecycle state', () => {
     fixture = TestBed.createComponent(MnTable<Row>);
   });
 
-  it('renders skeleton placeholders while LOADING', () => {
-    fixture.componentInstance.dataSource = makeDataSource(MnCollectionState.LOADING);
-    fixture.detectChanges();
+  it('renders skeleton placeholders while LOADING', async () => {
+    fixture.componentRef.setInput('dataSource', makeDataSource(MnCollectionState.LOADING));
+    await fixture.whenStable();
 
     expect(fixture.nativeElement.querySelector('mn-skeleton')).toBeTruthy();
     expect(fixture.nativeElement.textContent).not.toContain('Could not load');
   });
 
-  it('renders the empty state when RETRIEVED with no rows', () => {
-    fixture.componentInstance.dataSource = makeDataSource(MnCollectionState.RETRIEVED);
-    fixture.detectChanges();
+  it('renders the empty state when RETRIEVED with no rows', async () => {
+    fixture.componentRef.setInput('dataSource', makeDataSource(MnCollectionState.RETRIEVED));
+    await fixture.whenStable();
 
     expect(fixture.nativeElement.textContent).toContain('No items');
     expect(fixture.nativeElement.querySelector('mn-skeleton')).toBeNull();
   });
 
-  it('shows the error placeholder when the state signal flips to ERROR', () => {
+  it('shows the error placeholder when the state signal flips to ERROR', async () => {
     const ds = makeDataSource(MnCollectionState.RETRIEVED);
-    fixture.componentInstance.dataSource = ds;
-    fixture.detectChanges();
+    fixture.componentRef.setInput('dataSource', ds);
+    await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('No items');
 
     // A failed reload: only the state changes.
     (ds.state as WritableSignal<MnCollectionState>).set(MnCollectionState.ERROR);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(fixture.nativeElement.textContent).toContain('Could not load');
     expect(fixture.nativeElement.textContent).not.toContain('No items');

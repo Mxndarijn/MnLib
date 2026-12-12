@@ -11,7 +11,7 @@ describe('MnFooterActionsComponent icon position', () => {
    * @param action The footer action under test.
    */
   function render(action: ModalFooterAction): HTMLButtonElement {
-    fixture.componentInstance.actions = [action];
+    fixture.componentRef.setInput('actions', [action]);
     fixture.detectChanges();
     return fixture.nativeElement.querySelector('button') as HTMLButtonElement;
   }

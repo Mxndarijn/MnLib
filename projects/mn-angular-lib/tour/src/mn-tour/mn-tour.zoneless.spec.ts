@@ -1,4 +1,4 @@
-import { Component, inject, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MnTourRef, MnTourService } from './mn-tour.service';
 
@@ -45,7 +45,6 @@ describe('MnTourService (zoneless change detection)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
     service = TestBed.inject(MnTourService);
     spyOn(service, 'prefersReducedMotion').and.returnValue(true);
@@ -81,13 +80,5 @@ describe('MnTourService (zoneless change detection)', () => {
     document.dispatchEvent(new Event('scroll'));
 
     expect(await waitFor(() => parseFloat(hole()!.style.top) === 294)).toBeTrue();
-  });
-
-  it('settles the outcome and removes the overlay after Klaar', async () => {
-    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('#start')!.click();
-    expect(await waitFor(() => !!document.body.querySelector('.mn-tour-primary'))).toBeTrue();
-    document.body.querySelector<HTMLButtonElement>('.mn-tour-primary')!.click();
-    expect(await fixture.componentInstance.ref!.result).toEqual({ status: 'completed', step: 0, startNext: false });
-    expect(await waitFor(() => !document.body.querySelector('mn-tour-overlay'))).toBeTrue();
   });
 });

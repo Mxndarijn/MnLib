@@ -1,130 +1,102 @@
 import {MnModalRef} from './mn-modal-ref';
-import {BaseModalConfig, ModalCloseReason, ModalKind} from './mn-modal.types';
+import {BaseModalConfig, ModalCloseEvent, ModalCloseReason, ModalKind} from './mn-modal.types';
 import {ComponentRef} from '@angular/core';
+import {firstValueFrom, toArray} from 'rxjs';
 
-function createMockComponentRef() {
-  return {
-    instance: {
-      config: {},
-      modalRef: null,
-      startClosing: jasmine.createSpy('startClosing').and.returnValue(Promise.resolve()),
-    },
-    changeDetectorRef: {
-      detectChanges: jasmine.createSpy('detectChanges'),
-    },
+/** A stand-in for the shell's ComponentRef whose closing animation the test resolves by hand. */
+function createShellRef() {
+  let finishAnimation!: () => void;
+  const startClosing = jasmine.createSpy('startClosing').and.callFake(
+    () => new Promise<void>((resolve) => (finishAnimation = resolve)),
+  );
+  const componentRef = {
+    instance: {config: {}, startClosing},
+    changeDetectorRef: {detectChanges: jasmine.createSpy('detectChanges')},
     destroy: jasmine.createSpy('destroy'),
-  } as unknown as ComponentRef<unknown>;
+  };
+  return {
+    componentRef,
+    startClosing,
+    finishAnimation: () => finishAnimation(),
+  };
 }
 
 describe('MnModalRef', () => {
+  let shell: ReturnType<typeof createShellRef>;
   let ref: MnModalRef<string>;
-  let mockComponentRef: ReturnType<typeof createMockComponentRef>;
 
   beforeEach(() => {
-    mockComponentRef = createMockComponentRef();
-    ref = new MnModalRef<string>(mockComponentRef, {kind: ModalKind.FORM} as BaseModalConfig<string>);
+    shell = createShellRef();
+    ref = new MnModalRef<string>(
+      shell.componentRef as unknown as ComponentRef<unknown>,
+      {kind: ModalKind.FORM} as BaseModalConfig<string>,
+    );
   });
 
-  it('closes cleanly before a shell is attached, and records the close so none gets mounted', (done) => {
+  /** Collects every close event until afterClosed$ completes. */
+  function allEvents(): Promise<ModalCloseEvent<string>[]> {
+    return firstValueFrom(ref.afterClosed$.pipe(toArray()));
+  }
+
+  it('closes cleanly before a shell is attached, and records the close so none gets mounted', async () => {
     const pending = new MnModalRef<string>(null, {kind: ModalKind.FORM} as BaseModalConfig<string>);
-    pending.afterClosed$.subscribe((event) => {
-      expect(event.reason).toBe(ModalCloseReason.CANCELLED);
-      expect(pending.isCloseRequested).toBeTrue();
-      expect(pending.component).toBeUndefined();
-      done();
-    });
+    const closed = firstValueFrom(pending.afterClosed$);
     expect(() => pending.update({})).not.toThrow();
+
     pending.dismiss(ModalCloseReason.CANCELLED);
+
+    expect((await closed).reason).toBe(ModalCloseReason.CANCELLED);
+    expect(pending.isCloseRequested).toBeTrue();
+    expect(pending.component).toBeUndefined();
   });
 
-  it('close() should emit COMPLETED with result', (done) => {
-    ref.afterClosed$.subscribe((event) => {
-      expect(event.reason).toBe(ModalCloseReason.COMPLETED);
-      expect(event.result).toBe('hello');
-      done();
-    });
+  it('close() emits COMPLETED with the result once, then completes', async () => {
+    const events = allEvents();
     ref.close('hello');
+    shell.finishAnimation();
+    expect(await events).toEqual([{reason: ModalCloseReason.COMPLETED, result: 'hello'}]);
   });
 
-  it('close() without result should emit COMPLETED with undefined result', (done) => {
-    ref.afterClosed$.subscribe((event) => {
-      expect(event.reason).toBe(ModalCloseReason.COMPLETED);
-      expect(event.result).toBeUndefined();
-      done();
-    });
-    ref.close();
+  it('dismiss() emits the given reason without a result', async () => {
+    for (const reason of [ModalCloseReason.CANCELLED, ModalCloseReason.ESCAPE, ModalCloseReason.BACKDROP]) {
+      shell = createShellRef();
+      ref = new MnModalRef<string>(
+        shell.componentRef as unknown as ComponentRef<unknown>,
+        {kind: ModalKind.FORM} as BaseModalConfig<string>,
+      );
+      const events = allEvents();
+      ref.dismiss(reason);
+      shell.finishAnimation();
+      expect(await events).withContext(reason).toEqual([{reason}]);
+    }
   });
 
-  it('dismiss() should emit the provided reason', (done) => {
-    ref.afterClosed$.subscribe((event) => {
-      expect(event.reason).toBe(ModalCloseReason.CANCELLED);
-      expect(event.result).toBeUndefined();
-      done();
-    });
-    ref.dismiss(ModalCloseReason.CANCELLED);
-  });
+  it('waits for the shell closing animation before emitting and destroying it', async () => {
+    let emitted = false;
+    ref.afterClosed$.subscribe(() => (emitted = true));
 
-  it('dismiss() with ESCAPE reason', (done) => {
-    ref.afterClosed$.subscribe((event) => {
-      expect(event.reason).toBe(ModalCloseReason.ESCAPE);
-      done();
-    });
-    ref.dismiss(ModalCloseReason.ESCAPE);
-  });
-
-  it('dismiss() with BACKDROP reason', (done) => {
-    ref.afterClosed$.subscribe((event) => {
-      expect(event.reason).toBe(ModalCloseReason.BACKDROP);
-      done();
-    });
-    ref.dismiss(ModalCloseReason.BACKDROP);
-  });
-
-  it('afterClosed$ should complete after close', (done) => {
-    let _completed = false;
-    ref.afterClosed$.subscribe({
-      complete: () => {
-        _completed = true;
-        done();
-      },
-    });
-    ref.close('result');
-  });
-
-  it('afterClosed$ should complete after dismiss', (done) => {
-    ref.afterClosed$.subscribe({
-      complete: () => done(),
-    });
-    ref.dismiss(ModalCloseReason.DISMISSED);
-  });
-
-  it('close() should call startClosing on the shell', async () => {
     ref.close('x');
-    // Allow microtask to resolve
-    await new Promise(resolve => setTimeout(resolve, 10));
-    expect((mockComponentRef.instance as { startClosing: jasmine.Spy }).startClosing).toHaveBeenCalled();
+    expect(ref.isCloseRequested).toBeTrue();
+    expect(shell.startClosing).toHaveBeenCalled();
+    await Promise.resolve();
+    expect(emitted).toBeFalse();
+    expect(shell.componentRef.destroy).not.toHaveBeenCalled();
+
+    shell.finishAnimation();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(emitted).toBeTrue();
+    expect(shell.componentRef.destroy).toHaveBeenCalled();
   });
 
-  it('close() should destroy the component ref', async () => {
-    ref.close('x');
-    await new Promise(resolve => setTimeout(resolve, 10));
-    expect(mockComponentRef.destroy).toHaveBeenCalled();
-  });
+  it('update() merges into the config and re-renders the shell', () => {
+    const resolveText = jasmine.createSpy('resolveText');
+    const config = {kind: ModalKind.FORM} as BaseModalConfig<string>;
+    ref = new MnModalRef<string>(shell.componentRef as unknown as ComponentRef<unknown>, config, resolveText);
 
-  it('update() should trigger change detection', () => {
-    ref.update({title: 'New Title'} as Partial<BaseModalConfig<string>>);
-    expect(mockComponentRef.changeDetectorRef.detectChanges).toHaveBeenCalled();
-  });
+    ref.update({title: 'New Title'});
 
-  it('no further emissions after close', (done) => {
-    let emissionCount = 0;
-    ref.afterClosed$.subscribe({
-      next: () => emissionCount++,
-      complete: () => {
-        expect(emissionCount).toBe(1);
-        done();
-      },
-    });
-    ref.close('first');
+    expect(config.title).toBe('New Title');
+    expect(resolveText).toHaveBeenCalledWith(config);
+    expect(shell.componentRef.changeDetectorRef.detectChanges).toHaveBeenCalled();
   });
 });

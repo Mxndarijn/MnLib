@@ -118,8 +118,8 @@ describe('Feature 9: onCancel / onDismiss Callback', () => {
       fixture = TestBed.createComponent(MnWizardBodyComponent);
       component = fixture.componentInstance;
       mockModalRef = createMockModalRef();
-      component.config = config as WizardModalConfig;
-      component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
+      fixture.componentRef.setInput('config', config as WizardModalConfig);
+      fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef<WizardResult>);
       fixture.detectChanges();
 
       await component.back();
@@ -139,8 +139,8 @@ describe('Feature 9: onCancel / onDismiss Callback', () => {
       fixture = TestBed.createComponent(MnWizardBodyComponent);
       component = fixture.componentInstance;
       mockModalRef = createMockModalRef();
-      component.config = config as WizardModalConfig;
-      component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
+      fixture.componentRef.setInput('config', config as WizardModalConfig);
+      fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef<WizardResult>);
       fixture.detectChanges();
 
       await component.next();
@@ -207,8 +207,8 @@ describe('Feature 10: i18n / Localization Support', () => {
 
       fixture = TestBed.createComponent(MnFormBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
+      fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+      fixture.componentRef.setInput('modalRef', createMockModalRef());
       fixture.detectChanges();
 
       expect(component.labels.submit).toBe('Submit');
@@ -234,8 +234,8 @@ describe('Feature 10: i18n / Localization Support', () => {
 
       fixture = TestBed.createComponent(MnFormBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
+      fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+      fixture.componentRef.setInput('modalRef', createMockModalRef());
       fixture.detectChanges();
 
       expect(component.labels.submit).toBe('Enviar');
@@ -254,8 +254,8 @@ describe('Feature 10: i18n / Localization Support', () => {
 
       fixture = TestBed.createComponent(MnFormBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
+      fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+      fixture.componentRef.setInput('modalRef', createMockModalRef());
       fixture.detectChanges();
 
       const el = fixture.nativeElement as HTMLElement;
@@ -283,8 +283,8 @@ describe('Feature 10: i18n / Localization Support', () => {
 
       fixture = TestBed.createComponent(MnWizardBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as WizardModalConfig;
-      component.modalRef = createMockModalRef() as unknown as MnModalRef<WizardResult>;
+      fixture.componentRef.setInput('config', config as WizardModalConfig);
+      fixture.componentRef.setInput('modalRef', createMockModalRef() as unknown as MnModalRef<WizardResult>);
       fixture.detectChanges();
 
       expect(component.labels.next).toBe('Next');
@@ -302,8 +302,8 @@ describe('Feature 10: i18n / Localization Support', () => {
 
       fixture = TestBed.createComponent(MnWizardBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as WizardModalConfig;
-      component.modalRef = createMockModalRef() as unknown as MnModalRef<WizardResult>;
+      fixture.componentRef.setInput('config', config as WizardModalConfig);
+      fixture.componentRef.setInput('modalRef', createMockModalRef() as unknown as MnModalRef<WizardResult>);
       fixture.detectChanges();
 
       expect(component.labels.next).toBe('Volgende');
@@ -322,8 +322,8 @@ describe('Feature 10: i18n / Localization Support', () => {
 
       fixture = TestBed.createComponent(MnWizardBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as WizardModalConfig;
-      component.modalRef = createMockModalRef() as unknown as MnModalRef<WizardResult>;
+      fixture.componentRef.setInput('config', config as WizardModalConfig);
+      fixture.componentRef.setInput('modalRef', createMockModalRef() as unknown as MnModalRef<WizardResult>);
       fixture.detectChanges();
 
       const el = fixture.nativeElement as HTMLElement;
@@ -338,10 +338,6 @@ describe('Feature 10: i18n / Localization Support', () => {
 // Feature 12: Single-Select Table
 // =============================================================
 describe('Feature 12: Single-Select Table', () => {
-  it('should have SINGLE_SELECT_TABLE in FieldKind enum', () => {
-    expect(FieldKind.SINGLE_SELECT_TABLE).toBe('single-select-table');
-  });
-
   it('should include SINGLE_SELECT_TABLE in form builder config', () => {
     type Model = { selectedUser: string; }
     const mockDs = createTestDataSource();
@@ -367,27 +363,6 @@ describe('Feature 12: Single-Select Table', () => {
       }).compileComponents();
     });
 
-    it('should create form control for SINGLE_SELECT_TABLE field', () => {
-      type Model = { selectedUser: string; }
-      const mockDs = createTestDataSource();
-      const config = ModalBuilder.form<Model>()
-        .field({
-          kind: FieldKind.SINGLE_SELECT_TABLE,
-          key: 'selectedUser',
-          label: 'Select User',
-          tableDataSource: mockDs,
-        })
-        .build();
-
-      fixture = TestBed.createComponent(MnFormBodyComponent);
-      component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
-      fixture.detectChanges();
-
-      expect(component.form.contains('selectedUser')).toBeTrue();
-    });
-
     it('should force single selection mode on table data source', () => {
       type Model = { selectedUser: string; }
       const mockDs = createTestDataSource();
@@ -402,8 +377,8 @@ describe('Feature 12: Single-Select Table', () => {
 
       fixture = TestBed.createComponent(MnFormBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
+      fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+      fixture.componentRef.setInput('modalRef', createMockModalRef());
       fixture.detectChanges();
 
       expect(component.tableDataSources['selectedUser'].selectionMode).toBe('single');
@@ -423,8 +398,8 @@ describe('Feature 12: Single-Select Table', () => {
 
       fixture = TestBed.createComponent(MnFormBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
+      fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+      fixture.componentRef.setInput('modalRef', createMockModalRef());
       fixture.detectChanges();
 
       component.onTableSelectionChange(config.fields[0], [{ id: 'user-1', name: 'Alice' }]);
@@ -445,8 +420,8 @@ describe('Feature 12: Single-Select Table', () => {
 
       fixture = TestBed.createComponent(MnFormBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
+      fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+      fixture.componentRef.setInput('modalRef', createMockModalRef());
       fixture.detectChanges();
 
       component.onTableSelectionChange(config.fields[0], []);
@@ -468,8 +443,8 @@ describe('Feature 12: Single-Select Table', () => {
 
       fixture = TestBed.createComponent(MnFormBodyComponent);
       component = fixture.componentInstance;
-      component.config = config as FormModalConfig<unknown, unknown>;
-      component.modalRef = createMockModalRef();
+      fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+      fixture.componentRef.setInput('modalRef', createMockModalRef());
       fixture.detectChanges();
 
       component.onTableSelectionChange(config.fields[0], [{ id: '1', email: 'alice@test.com' }]);
@@ -494,26 +469,13 @@ describe('Feature 13: Color Picker / Rating / Slider Fields', () => {
   function setup<TModel, TResult = TModel>(config: Readonly<FormModalConfig<TModel, TResult>>) {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = createMockModalRef();
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', createMockModalRef());
     fixture.detectChanges();
   }
 
   // --- Color Picker ---
   describe('Color Picker', () => {
-    it('should have COLOR in FieldKind enum', () => {
-      expect(FieldKind.COLOR).toBe('color');
-    });
-
-    it('should create form control for COLOR field', () => {
-      type Model = { color: string; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.COLOR, key: 'color', label: 'Color' })
-        .build();
-      setup(config);
-      expect(component.form.contains('color')).toBeTrue();
-    });
-
     it('should return default color value #000000', () => {
       type Model = { color: string; }
       const config = ModalBuilder.form<Model>()
@@ -574,19 +536,6 @@ describe('Feature 13: Color Picker / Rating / Slider Fields', () => {
 
   // --- Rating ---
   describe('Rating', () => {
-    it('should have RATING in FieldKind enum', () => {
-      expect(FieldKind.RATING).toBe('rating');
-    });
-
-    it('should create form control for RATING field', () => {
-      type Model = { rating: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.RATING, key: 'rating', label: 'Rating' })
-        .build();
-      setup(config);
-      expect(component.form.contains('rating')).toBeTrue();
-    });
-
     it('should return default rating range of 5', () => {
       type Model = { rating: number; }
       const config = ModalBuilder.form<Model>()
@@ -646,19 +595,6 @@ describe('Feature 13: Color Picker / Rating / Slider Fields', () => {
 
   // --- Slider ---
   describe('Slider', () => {
-    it('should have SLIDER in FieldKind enum', () => {
-      expect(FieldKind.SLIDER).toBe('slider');
-    });
-
-    it('should create form control for SLIDER field', () => {
-      type Model = { volume: number; }
-      const config = ModalBuilder.form<Model>()
-        .field({ kind: FieldKind.SLIDER, key: 'volume', label: 'Volume' })
-        .build();
-      setup(config);
-      expect(component.form.contains('volume')).toBeTrue();
-    });
-
     it('should return default slider value (min or 0)', () => {
       type Model = { volume: number; }
       const config = ModalBuilder.form<Model>()
@@ -731,7 +667,6 @@ describe('Feature 13: Color Picker / Rating / Slider Fields', () => {
 // Feature 11: Select field i18n placeholder (shown in the custom select trigger)
 // =============================================================
 describe('Feature 11: Select Field i18n Integration', () => {
-  let component: MnFormBodyComponent;
   let fixture: ComponentFixture<MnFormBodyComponent>;
 
   beforeEach(async () => {
@@ -751,9 +686,8 @@ describe('Feature 11: Select Field i18n Integration', () => {
       .build();
 
     fixture = TestBed.createComponent(MnFormBodyComponent);
-    component = fixture.componentInstance;
-    component.config = config as FormModalConfig<unknown, unknown>;
-    component.modalRef = createMockModalRef();
+    fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+    fixture.componentRef.setInput('modalRef', createMockModalRef());
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
@@ -771,9 +705,8 @@ describe('Feature 11: Select Field i18n Integration', () => {
       .build();
 
     fixture = TestBed.createComponent(MnFormBodyComponent);
-    component = fixture.componentInstance;
-    component.config = config as FormModalConfig<unknown, unknown>;
-    component.modalRef = createMockModalRef();
+    fixture.componentRef.setInput('config', config as FormModalConfig<unknown, unknown>);
+    fixture.componentRef.setInput('modalRef', createMockModalRef());
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;

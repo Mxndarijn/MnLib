@@ -88,8 +88,8 @@ describe('Outcome: Form Modal', () => {
 
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = tracker.ref;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', tracker.ref);
     fixture.detectChanges();
 
     // Fill in valid data
@@ -122,8 +122,8 @@ describe('Outcome: Form Modal', () => {
 
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = tracker.ref;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', tracker.ref);
     fixture.detectChanges();
 
     // Submit without filling anything
@@ -142,8 +142,8 @@ describe('Outcome: Form Modal', () => {
 
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = tracker.ref;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', tracker.ref);
     fixture.detectChanges();
 
     // Simulate cancel (the template calls modalRef.dismiss(ModalCloseReason.CANCELLED))
@@ -166,8 +166,8 @@ describe('Outcome: Form Modal', () => {
 
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = tracker.ref;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', tracker.ref);
     fixture.detectChanges();
 
     await component.submit();
@@ -193,8 +193,8 @@ describe('Outcome: Form Modal', () => {
 
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = tracker.ref;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', tracker.ref);
     fixture.detectChanges();
 
     component.form.get('name')!.setValue('Bob');
@@ -234,8 +234,8 @@ describe('Outcome: Confirmation Modal', () => {
 
     fixture = TestBed.createComponent(MnConfirmationBodyComponent) as ComponentFixture<MnConfirmationBodyComponent<boolean>>;
     component = fixture.componentInstance;
-    component.config = config as ConfirmationModalConfig<boolean>;
-    component.modalRef = tracker.ref as unknown as MnModalRef<boolean>;
+    fixture.componentRef.setInput('config', config as ConfirmationModalConfig<boolean>);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<boolean>);
     fixture.detectChanges();
 
     await component.confirm();
@@ -254,8 +254,8 @@ describe('Outcome: Confirmation Modal', () => {
 
     fixture = TestBed.createComponent(MnConfirmationBodyComponent) as ComponentFixture<MnConfirmationBodyComponent<boolean>>;
     component = fixture.componentInstance;
-    component.config = config as ConfirmationModalConfig<boolean>;
-    component.modalRef = tracker.ref as unknown as MnModalRef<boolean>;
+    fixture.componentRef.setInput('config', config as ConfirmationModalConfig<boolean>);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<boolean>);
     fixture.detectChanges();
 
     component.cancel();
@@ -274,8 +274,8 @@ describe('Outcome: Confirmation Modal', () => {
 
     fixture = TestBed.createComponent(MnConfirmationBodyComponent) as ComponentFixture<MnConfirmationBodyComponent<boolean>>;
     component = fixture.componentInstance;
-    component.config = config as ConfirmationModalConfig<boolean>;
-    component.modalRef = tracker.ref as unknown as MnModalRef<boolean>;
+    fixture.componentRef.setInput('config', config as ConfirmationModalConfig<boolean>);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<boolean>);
     fixture.detectChanges();
 
     component.cancel();
@@ -298,8 +298,8 @@ describe('Outcome: Confirmation Modal', () => {
 
     fixture = TestBed.createComponent(MnConfirmationBodyComponent) as ComponentFixture<MnConfirmationBodyComponent<boolean>>;
     component = fixture.componentInstance;
-    component.config = config as ConfirmationModalConfig<boolean>;
-    component.modalRef = tracker.ref as unknown as MnModalRef<boolean>;
+    fixture.componentRef.setInput('config', config as ConfirmationModalConfig<boolean>);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<boolean>);
     fixture.detectChanges();
 
     await component.confirm();
@@ -333,8 +333,8 @@ describe('Outcome: Wizard Modal', () => {
 
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as WizardModalConfig;
-    component.modalRef = tracker.ref as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config as WizardModalConfig);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
 
     await component.next();
@@ -358,8 +358,8 @@ describe('Outcome: Wizard Modal', () => {
 
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as WizardModalConfig;
-    component.modalRef = tracker.ref as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config as WizardModalConfig);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
 
     await component.back(); // On first step, back = close
@@ -381,8 +381,8 @@ describe('Outcome: Wizard Modal', () => {
 
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as WizardModalConfig;
-    component.modalRef = tracker.ref as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config as WizardModalConfig);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
 
     await component.complete();
@@ -407,8 +407,8 @@ describe('Outcome: Wizard Modal', () => {
 
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as WizardModalConfig;
-    component.modalRef = tracker.ref as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config as WizardModalConfig);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
 
     // Wait for form bodies to initialize
@@ -458,8 +458,8 @@ describe('Outcome: Wizard Modal', () => {
 
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as WizardModalConfig;
-    component.modalRef = tracker.ref as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config as WizardModalConfig);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
 
     await component.next();
@@ -494,8 +494,8 @@ describe('Outcome: Wizard Modal', () => {
 
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as WizardModalConfig;
-    component.modalRef = tracker.ref as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config as WizardModalConfig);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
 
     await component.next();
@@ -525,8 +525,8 @@ describe('Outcome: Wizard Modal', () => {
 
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
-    component.config = config as WizardModalConfig;
-    component.modalRef = tracker.ref as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config as WizardModalConfig);
+    fixture.componentRef.setInput('modalRef', tracker.ref as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
 
     // First attempt fails

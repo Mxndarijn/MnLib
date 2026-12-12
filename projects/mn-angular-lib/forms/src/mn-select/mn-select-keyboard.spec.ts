@@ -1,6 +1,5 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
 
@@ -10,40 +9,43 @@ import { MnConfigService } from 'mn-angular-lib/core';
 import { MnLanguageService } from 'mn-angular-lib/core';
 
 /**
- * Keyboard use of mn-select, the WAI-ARIA combobox pattern. Options used to be Tab stops reached
- * one Tab at a time with no arrow keys; now focus stays on the trigger or the search box and
- * `aria-activedescendant` names the option the arrows are on. Pinned to the anchored layout
- * (`mobileSheet: false`) so the result does not depend on the Karma iframe's width.
+ * Keyboard use of mn-select, the WAI-ARIA combobox pattern: focus stays on the trigger or the
+ * search box and `aria-activedescendant` names the option the arrows are on. Pinned to the
+ * anchored layout (`mobileSheet: false`) so the result does not depend on the Karma iframe's width.
  */
+
+/** The props every test starts from. */
+const BASE_PROPS: MnSelectProps = {
+  id: 'kb-select',
+  options: [
+    { label: 'Alpha', value: 'a' },
+    { label: 'Beta', value: 'b', disabled: true },
+    { label: 'Gamma', value: 'c' },
+    { label: 'Delta', value: 'd' },
+  ],
+  searchable: false,
+  mobileSheet: false,
+};
 
 /** Host with a form around the select, so a leaked Enter would show up as a submit. */
 @Component({
   standalone: true,
   imports: [MnSelect, FormsModule],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: ` <form (submit)="submitted = true; $event.preventDefault()">
-    <mn-lib-select [props]="props" [(ngModel)]="value" name="choice"></mn-lib-select>
+    <mn-lib-select [props]="props()" [ngModel]="value()" (ngModelChange)="value.set($event)" name="choice"></mn-lib-select>
   </form>`,
 })
 class HostComponent {
-  props: MnSelectProps = {
-    id: 'kb-select',
-    options: [
-      { label: 'Alpha', value: 'a' },
-      { label: 'Beta', value: 'b', disabled: true },
-      { label: 'Gamma', value: 'c' },
-      { label: 'Delta', value: 'd' },
-    ],
-    searchable: false,
-    mobileSheet: false,
-  };
-  value: unknown = null;
+  /** The select's props. */
+  readonly props = signal<MnSelectProps>(BASE_PROPS);
+  /** The form value. */
+  readonly value = signal<unknown>(null);
+  /** Whether the surrounding form was submitted. */
   submitted = false;
 }
 
 describe('MnSelect (keyboard)', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let component: MnSelect;
 
   /** The combobox trigger. */
   function trigger(): HTMLElement {
@@ -55,16 +57,22 @@ describe('MnSelect (keyboard)', () => {
     return Array.from(document.querySelectorAll('#kb-select-listbox [role="option"]'));
   }
 
+  /** Whether the panel is open, as the trigger announces it. */
+  function isOpen(): boolean {
+    return trigger().getAttribute('aria-expanded') === 'true';
+  }
+
   /**
-   * Presses a key the way a browser delivers it and lets the view update.
-   * @param target - The focused element.
+   * Focuses an element (without scrolling: a scroll would close the open panel) and presses a key
+   * on it the way a browser delivers it, then waits for the view.
+   * @param target - The element to focus and press on.
    * @param key - The KeyboardEvent key value.
    * @returns The event, to check whether the select claimed it.
    */
   async function press(target: HTMLElement, key: string): Promise<KeyboardEvent> {
+    if (document.activeElement !== target) target.focus({ preventScroll: true });
     const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
     target.dispatchEvent(event);
-    fixture.detectChanges();
     await fixture.whenStable();
     return event;
   }
@@ -90,10 +98,23 @@ describe('MnSelect (keyboard)', () => {
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(HostComponent);
-    if (props) fixture.componentInstance.props = { ...fixture.componentInstance.props, ...props };
-    fixture.detectChanges();
+    if (props) fixture.componentInstance.props.set({ ...BASE_PROPS, ...props });
     await fixture.whenStable();
-    component = fixture.debugElement.query(By.directive(MnSelect)).componentInstance;
+    await bringTriggerIntoView();
+  }
+
+  /**
+   * Scrolls the trigger into the viewport and lets the resulting scroll event pass before any
+   * test opens the panel. An open panel closes when its trigger leaves the viewport or the page
+   * scrolls under it, and the fixture can sit below the fold (a small CI window, nodes earlier
+   * specs left in the body). Without this the close lands whenever a slow run lets a frame pass
+   * mid-test, and the panel vanishes under the next query.
+   */
+  async function bringTriggerIntoView(): Promise<void> {
+    trigger().scrollIntoView({ block: 'center' });
+    for (let frame = 0; frame < 2; frame++) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
   }
 
   afterEach(() => {
@@ -114,15 +135,14 @@ describe('MnSelect (keyboard)', () => {
     const event = await press(trigger(), 'ArrowDown');
 
     expect(event.defaultPrevented).toBeTrue();
-    expect(component.isOpen).toBeTrue();
+    expect(isOpen()).toBeTrue();
     expect(trigger().getAttribute('aria-activedescendant')).toBe('kb-select-option-0');
     expect(options()[0].id).toBe('kb-select-option-0');
   });
 
   it('opens on the selected option', async () => {
     await build();
-    fixture.componentInstance.value = 'd';
-    fixture.detectChanges();
+    fixture.componentInstance.value.set('d');
     await fixture.whenStable();
 
     await press(trigger(), 'Enter');
@@ -132,20 +152,22 @@ describe('MnSelect (keyboard)', () => {
 
   it('skips disabled options and stops at the ends instead of wrapping', async () => {
     await build();
+    /** The index the trigger currently names as active. */
+    const active = (): string | null => trigger().getAttribute('aria-activedescendant');
     await press(trigger(), 'ArrowDown');
 
     await press(trigger(), 'ArrowDown');
-    expect(component.activeIndex).withContext('Beta is disabled').toBe(2);
+    expect(active()).withContext('Beta is disabled').toBe('kb-select-option-2');
     await press(trigger(), 'ArrowDown');
     await press(trigger(), 'ArrowDown');
-    expect(component.activeIndex).toBe(3);
+    expect(active()).toBe('kb-select-option-3');
 
     await press(trigger(), 'Home');
-    expect(component.activeIndex).toBe(0);
+    expect(active()).toBe('kb-select-option-0');
     await press(trigger(), 'ArrowUp');
-    expect(component.activeIndex).toBe(0);
+    expect(active()).toBe('kb-select-option-0');
     await press(trigger(), 'End');
-    expect(component.activeIndex).toBe(3);
+    expect(active()).toBe('kb-select-option-3');
   });
 
   it('chooses the active option with Enter without submitting the form, and closes', async () => {
@@ -156,9 +178,9 @@ describe('MnSelect (keyboard)', () => {
     const event = await press(trigger(), 'Enter');
 
     expect(event.defaultPrevented).toBeTrue();
-    expect(fixture.componentInstance.value).toBe('c');
+    expect(fixture.componentInstance.value()).toBe('c');
     expect(fixture.componentInstance.submitted).toBeFalse();
-    expect(component.isOpen).toBeFalse();
+    expect(isOpen()).toBeFalse();
     expect(trigger().getAttribute('aria-activedescendant')).toBeNull();
   });
 
@@ -167,7 +189,7 @@ describe('MnSelect (keyboard)', () => {
     await press(trigger(), ' ');
     await press(trigger(), ' ');
 
-    expect(fixture.componentInstance.value).toBe('a');
+    expect(fixture.componentInstance.value()).toBe('a');
   });
 
   it('closes on Escape without choosing', async () => {
@@ -177,8 +199,8 @@ describe('MnSelect (keyboard)', () => {
 
     await press(trigger(), 'Escape');
 
-    expect(component.isOpen).toBeFalse();
-    expect(fixture.componentInstance.value).toBeNull();
+    expect(isOpen()).toBeFalse();
+    expect(fixture.componentInstance.value()).toBeNull();
   });
 
   it('closes on Tab and leaves the Tab alone', async () => {
@@ -187,7 +209,7 @@ describe('MnSelect (keyboard)', () => {
 
     const event = await press(trigger(), 'Tab');
 
-    expect(component.isOpen).toBeFalse();
+    expect(isOpen()).toBeFalse();
     expect(event.defaultPrevented).toBeFalse();
   });
 
@@ -205,7 +227,7 @@ describe('MnSelect (keyboard)', () => {
       expect(search().getAttribute('aria-activedescendant')).toBe('kb-select-option-2');
 
       await press(search(), 'Enter');
-      expect(fixture.componentInstance.value).toBe('c');
+      expect(fixture.componentInstance.value()).toBe('c');
       expect(document.activeElement).withContext('focus returns to the trigger').toBe(trigger());
     });
 
@@ -213,16 +235,20 @@ describe('MnSelect (keyboard)', () => {
       await build({ searchable: true });
       await press(trigger(), 'ArrowDown');
 
-      component.onSearch('ta');
-      fixture.detectChanges();
-      expect(component.filteredOptions.map((option) => option.label)).toEqual(['Beta', 'Delta']);
-      expect(component.activeIndex).withContext('Beta is disabled, so Delta').toBe(1);
+      search().focus({ preventScroll: true });
+      search().value = 'ta';
+      search().dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+      expect(options().map((option) => option.textContent?.trim())).toEqual(['Beta', 'Delta']);
+      expect(search().getAttribute('aria-activedescendant'))
+        .withContext('Beta is disabled, so Delta')
+        .toBe('kb-select-option-1');
 
       for (const key of [' ', 'Home', 'End']) {
         const event = await press(search(), key);
         expect(event.defaultPrevented).withContext(key).toBeFalse();
       }
-      expect(component.isOpen).toBeTrue();
+      expect(isOpen()).toBeTrue();
     });
   });
 });

@@ -1,6 +1,5 @@
-import { Component, computed, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { MnCollectionState, MnCollectionStore, MnLanguageService, MnTable, TableDataSource } from 'mn-angular-lib';
@@ -23,11 +22,12 @@ class HostComponent {
 }
 
 /**
- * How the table treats its v3 data source: load-more rows that survive an edit, a data source
- * swapped after init, a debounced server search, rows without an id, and texts resolved at
- * render time instead of being written into the consumer's object.
+ * The v3 data-source contract: rows, state and total are signals, and writing them repaints the
+ * table with no `detectChanges()`, no re-emit and no effect in the consumer. Also: load-more rows
+ * that survive an edit, a source swapped after init, a debounced server search, rows without an
+ * id, and texts resolved at render time instead of being written into the consumer's object.
  */
-describe('MnTable data source (zoneless change detection)', () => {
+describe('MnTable data source', () => {
   let fixture: ComponentFixture<HostComponent>;
 
   /** Columns every source in this spec shares. */
@@ -39,13 +39,7 @@ describe('MnTable data source (zoneless change detection)', () => {
    */
   async function render(source: TableDataSource<Row>): Promise<void> {
     fixture.componentInstance.source.set(source);
-    fixture.autoDetectChanges();
     await fixture.whenStable();
-  }
-
-  /** @returns The table component. */
-  function table(): MnTable<Row> {
-    return fixture.debugElement.query(By.directive(MnTable)).componentInstance as MnTable<Row>;
   }
 
   /** @returns The text of the rendered body rows. */
@@ -53,28 +47,104 @@ describe('MnTable data source (zoneless change detection)', () => {
     return (fixture.nativeElement.querySelector('tbody')?.textContent ?? '').trim();
   }
 
+  /** @returns The button whose text is `label`, or null. */
+  function button(label: string): HTMLButtonElement | null {
+    return (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[])
+      .find((b) => b.textContent?.trim() === label) ?? null;
+  }
+
+  /** Taps "Load more" and waits for the rows it adds. */
+  async function loadMore(label = 'Load more'): Promise<void> {
+    button(label)!.click();
+    await new Promise((resolve) => setTimeout(resolve));
+    await fixture.whenStable();
+  }
+
+  /** Types into the search box without waiting for its debounce. */
+  function type(term: string): void {
+    const input = fixture.nativeElement.querySelector('#mn-table-search') as HTMLInputElement;
+    input.value = term;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  /** Waits past the 300ms search debounce. */
+  const pastDebounce = () => new Promise((resolve) => setTimeout(resolve, 350));
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
-      providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr()), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
     }).compileComponents();
     fixture = TestBed.createComponent(HostComponent);
   });
 
   afterEach(() => fixture.destroy());
 
+  describe('bound to a store', () => {
+    let store: MnCollectionStore<Row>;
+
+    beforeEach(async () => {
+      store = new MnCollectionStore<Row>();
+      await render({
+        ...store.source,
+        canSearch: false,
+        columns: [{ key: 'name', headerKey: 'x.name', cell: (row) => row.name }],
+        empty: { titleKey: 'Nothing here' },
+        errorMessage: 'Broken',
+      });
+    });
+
+    it('shows skeletons until the store loads, then the rows', async () => {
+      expect(fixture.nativeElement.querySelector('mn-skeleton')).not.toBeNull();
+
+      await store.load(async () => [{ id: 1, name: 'Ada' }]);
+      await fixture.whenStable();
+
+      expect(fixture.nativeElement.querySelector('mn-skeleton')).toBeNull();
+      expect(bodyText()).toContain('Ada');
+    });
+
+    it('repaints when the rows signal changes', async () => {
+      store.set([{ id: 1, name: 'Ada' }]);
+      await fixture.whenStable();
+      expect(bodyText()).toContain('Ada');
+
+      store.update((rows) => [...rows, { id: 2, name: 'Grace' }]);
+      await fixture.whenStable();
+      expect(bodyText()).toContain('Grace');
+    });
+
+    it('renders the built-in empty state once an empty load lands', async () => {
+      await store.load(async () => []);
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain('Nothing here');
+    });
+
+    it('shows the error placeholder when only the state signal flips', async () => {
+      await store.load(async () => {
+        throw new Error('offline');
+      });
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain('Broken');
+    });
+  });
+
   it('writes load-more rows into a writable rows signal, so an edit through the store keeps them', async () => {
+    TestBed.inject(MnLanguageService).registerTranslations('en', { x: { more: 'More' } });
     const store = new MnCollectionStore<Row>([{ id: 1, name: 'Ada' }]);
-    await render({
+    const source: TableDataSource<Row> = {
       ...store.source,
       canSearch: false,
       columns,
       paginationMode: 'load-more',
       loadAdditionalRows: async () => [{ id: 2, name: 'Grace' }],
-    });
+      labels: { loadMoreKey: 'x.more' },
+    };
+    await render(source);
 
-    table().loadMoreRows();
-    await fixture.whenStable();
+    // The label is resolved at render time, not written into the consumer's labels.
+    await loadMore('More');
+    expect(source.labels?.loadMore).toBeUndefined();
     expect(store.rows().map((r) => r.id)).toEqual([1, 2]);
 
     store.update((rows) => rows.map((r) => (r.id === 1 ? { ...r, name: 'Ada L.' } : r)));
@@ -93,8 +163,7 @@ describe('MnTable data source (zoneless change detection)', () => {
       loadAdditionalRows: async () => [{ id: 2, name: 'Grace' }],
     });
 
-    table().loadMoreRows();
-    await fixture.whenStable();
+    await loadMore();
     base.set([{ id: 1, name: 'Ada L.' }]);
     await fixture.whenStable();
 
@@ -120,19 +189,18 @@ describe('MnTable data source (zoneless change detection)', () => {
       onServerSearch: (term) => searches.push(term),
     });
 
-    table().onSearch('a');
-    table().onSearch('ad');
-    table().onSearch('ada');
+    type('a');
+    type('ad');
+    type('ada');
     expect(searches).toEqual([]);
-    expect(table().searchValue).toBe('ada');
 
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await pastDebounce();
     expect(searches).toEqual(['ada']);
 
     // Typing a letter and erasing it again sends nothing new.
-    table().onSearch('adam');
-    table().onSearch('ada');
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    type('adam');
+    type('ada');
+    await pastDebounce();
     expect(searches).toEqual(['ada']);
   });
 
@@ -152,32 +220,30 @@ describe('MnTable data source (zoneless change detection)', () => {
     const column: TableDataSource<Row>['columns'][number] = {
       key: 'name',
       headerKey: 'x.name',
+      filterable: true,
       filterPlaceholderKey: 'x.any',
       cell: (row) => row.name,
     };
     await render({ rows: signal([{ id: 1, name: 'Ada' }]), canSearch: false, columns: [column] });
 
     expect(fixture.nativeElement.querySelector('thead')?.textContent).toContain('Full name');
-    expect(table().filterPlaceholderText(column)).toBe('Anyone');
+    expect(fixture.nativeElement.querySelector('#mn-table-filter-inline-name')?.getAttribute('placeholder')).toBe('Anyone');
     expect(column.header).toBeUndefined();
     expect(column.filterPlaceholder).toBeUndefined();
   });
 
-  it('translates the error message and labels at render time without writing into the source', async () => {
-    TestBed.inject(MnLanguageService).registerTranslations('en', { x: { broken: 'Broken', more: 'More' } });
+  it('translates the error message at render time without writing into the source', async () => {
+    TestBed.inject(MnLanguageService).registerTranslations('en', { x: { broken: 'Broken' } });
     const source: TableDataSource<Row> = {
       rows: signal<Row[]>([]),
       state: signal(MnCollectionState.ERROR),
       canSearch: false,
       columns,
       errorMessageKey: 'x.broken',
-      labels: { loadMoreKey: 'x.more' },
     };
     await render(source);
 
     expect(fixture.nativeElement.textContent).toContain('Broken');
     expect(source.errorMessage).toBeUndefined();
-    expect(source.labels?.loadMore).toBeUndefined();
-    expect(table().resolvedLabels?.loadMore).toBe('More');
   });
 });

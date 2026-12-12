@@ -42,8 +42,8 @@ describe('Feature: Conditional/Dynamic Fields', () => {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig;
-    component.modalRef = mockModalRef as unknown as MnModalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef);
     fixture.detectChanges();
   }
 
@@ -179,8 +179,8 @@ describe('Feature: Cross-Field Validation', () => {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig;
-    component.modalRef = mockModalRef as unknown as MnModalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef);
     fixture.detectChanges();
   }
 
@@ -341,8 +341,8 @@ describe('Feature: Async Data Sources', () => {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig;
-    component.modalRef = mockModalRef as unknown as MnModalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef);
     fixture.detectChanges();
   }
 

@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -11,19 +11,18 @@ import { MnProportionSegment } from './mn-proportion-barTypes';
 @Component({
   standalone: true,
   imports: [MnProportionBar],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<mn-proportion-bar
-    [segments]="segments"
-    [total]="total"
+    [segments]="segments()"
+    [total]="total()"
     ariaLabel="Turnout"
   ></mn-proportion-bar>`,
 })
 class HostComponent {
-  segments: MnProportionSegment[] = [
+  readonly segments = signal<MnProportionSegment[]>([
     { value: 6, color: 'success' },
     { value: 2, color: 'warning' },
-  ];
-  total: number | null = null;
+  ]);
+  readonly total = signal<number | null>(null);
 }
 
 describe('MnProportionBar', () => {
@@ -56,48 +55,48 @@ describe('MnProportionBar', () => {
     expect(runs()[1].classList).toContain('bg-warning');
   });
 
-  it('leaves the remainder of the track empty when a larger total is given', () => {
-    host.total = 16;
-    fixture.detectChanges();
+  it('leaves the remainder of the track empty when a larger total is given', async () => {
+    host.total.set(16);
+    await fixture.whenStable();
 
     expect(width(runs()[0])).toBeCloseTo(37.5, 5);
     expect(width(runs()[1])).toBeCloseTo(12.5, 5);
   });
 
-  it('skips zero-valued segments instead of drawing a hairline', () => {
-    host.segments = [
+  it('skips zero-valued segments instead of drawing a hairline', async () => {
+    host.segments.set([
       { value: 0, color: 'success' },
       { value: 3, color: 'gray' },
-    ];
-    fixture.detectChanges();
+    ]);
+    await fixture.whenStable();
 
     expect(runs().length).toBe(1);
     expect(runs()[0].classList).toContain('bg-base-content/25');
     expect(width(runs()[0])).toBeCloseTo(100, 5);
   });
 
-  it('draws a soft segment as a tint of its colour, next to a solid run of the same colour', () => {
-    host.segments = [
+  it('draws a soft segment as a tint of its colour, next to a solid run of the same colour', async () => {
+    host.segments.set([
       { value: 3, color: 'warning' },
       { value: 1, color: 'warning', soft: true },
-    ];
-    fixture.detectChanges();
+    ]);
+    await fixture.whenStable();
 
     expect(runs()[0].classList).toContain('bg-warning');
     expect(runs()[1].classList).toContain('bg-warning/30');
     expect(runs()[1].classList).not.toContain('bg-warning');
   });
 
-  it('maps danger onto the error colour', () => {
-    host.segments = [{ value: 1, color: 'danger' }];
-    fixture.detectChanges();
+  it('maps danger onto the error colour', async () => {
+    host.segments.set([{ value: 1, color: 'danger' }]);
+    await fixture.whenStable();
 
     expect(runs()[0].classList).toContain('bg-error');
   });
 
-  it('draws nothing when everything is zero', () => {
-    host.segments = [{ value: 0, color: 'success' }];
-    fixture.detectChanges();
+  it('draws nothing when everything is zero', async () => {
+    host.segments.set([{ value: 0, color: 'success' }]);
+    await fixture.whenStable();
 
     expect(runs().length).toBe(0);
   });
@@ -113,17 +112,16 @@ describe('MnProportionBar', () => {
 @Component({
   standalone: true,
   imports: [MnProportionBar],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<mn-proportion-bar
-    [segments]="[{ value: filled, color: 'primary' }]"
-    [total]="capacity"
+    [segments]="[{ value: filled(), color: 'primary' }]"
+    [total]="capacity()"
     ariaLabel="volunteers.filledOf"
-    [ariaLabelParams]="{ filled: filled, total: capacity }"
+    [ariaLabelParams]="{ filled: filled(), total: capacity() }"
   ></mn-proportion-bar>`,
 })
 class ParamsHostComponent {
-  filled = 3;
-  capacity = 8;
+  readonly filled = signal(3);
+  readonly capacity = signal(8);
 }
 
 describe('MnProportionBar ariaLabelParams', () => {
@@ -151,11 +149,11 @@ describe('MnProportionBar ariaLabelParams', () => {
     fixture.detectChanges();
   });
 
-  it('translates the key with the figures filled in, without a missing-translation warning', () => {
+  it('translates the key with the figures filled in, without a missing-translation warning', async () => {
     lang.setDebug(true);
     const warn = spyOn(console, 'warn');
-    fixture.componentInstance.filled = 5;
-    fixture.detectChanges();
+    fixture.componentInstance.filled.set(5);
+    await fixture.whenStable();
 
     expect(label()).toBe('5 of 8 places filled');
     expect(warn).not.toHaveBeenCalled();
@@ -163,8 +161,8 @@ describe('MnProportionBar ariaLabelParams', () => {
 
   it('follows a locale switch, which a sentence translated by the caller never did', async () => {
     await lang.setLocale('nl');
-    fixture.componentInstance.filled = 4;
-    fixture.detectChanges();
+    fixture.componentInstance.filled.set(4);
+    await fixture.whenStable();
 
     expect(label()).toBe('4 van 8 plekken bezet');
   });

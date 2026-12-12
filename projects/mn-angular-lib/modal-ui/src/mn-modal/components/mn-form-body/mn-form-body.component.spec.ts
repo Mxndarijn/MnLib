@@ -1,17 +1,17 @@
-import {ComponentFixture, fakeAsync, TestBed, tick} from '@angular/core/testing';
+import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {Validators} from '@angular/forms';
-import {By} from '@angular/platform-browser';
 import {
   FieldKind,
   FormFieldConfig,
   FormFieldGroup,
   FormModalConfig,
-  MN_MODAL_ACTION_ICONS,
   MnFormBodyComponent,
   MnModalRef,
   ModalKind
 } from 'mn-angular-lib';
 import {HttpClientTestingModule} from '@angular/common/http/testing';
+
+type Config = FormModalConfig<Record<string, unknown>, Record<string, unknown>>;
 
 function createMockModalRef(): MnModalRef<unknown> {
   return {
@@ -24,16 +24,19 @@ function createMockModalRef(): MnModalRef<unknown> {
 function createFormConfig(
   fields: FormFieldConfig<Record<string, unknown>>[],
   initialValue?: Partial<Record<string, unknown>>,
-): FormModalConfig<Record<string, unknown>, Record<string, unknown>> {
+): Config {
   return {
     kind: ModalKind.FORM,
     fields,
     initialValue,
-  } as FormModalConfig<Record<string, unknown>, Record<string, unknown>>;
+  } as Config;
 }
 
+/** A required text field `name`. */
+const requiredName = (): FormFieldConfig<Record<string, unknown>> =>
+  ({ kind: FieldKind.TEXT, key: 'name', label: 'Name', validators: [Validators.required] });
+
 describe('MnFormBodyComponent', () => {
-  let component: MnFormBodyComponent;
   let fixture: ComponentFixture<MnFormBodyComponent>;
   let mockModalRef: MnModalRef<unknown>;
 
@@ -43,132 +46,131 @@ describe('MnFormBodyComponent', () => {
     }).compileComponents();
   });
 
-  function setup(config: FormModalConfig<Record<string, unknown>, Record<string, unknown>>) {
+  /** Renders the body for a form config, as the modal shell feeds it. */
+  async function setup(config: Config): Promise<void> {
     fixture = TestBed.createComponent(MnFormBodyComponent);
-    component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = mockModalRef;
-    fixture.detectChanges();
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', mockModalRef);
+    await settle();
   }
 
-  it('should create FormGroup with controls for each field', () => {
-    setup(createFormConfig([
-      { kind: FieldKind.TEXT, key: 'name', label: 'Name' },
-      { kind: FieldKind.NUMBER, key: 'age', label: 'Age' },
-    ]));
-    expect(component.form).toBeTruthy();
-    expect(component.form.contains('name')).toBeTrue();
-    expect(component.form.contains('age')).toBeTrue();
-  });
+  /** Lets the view render and the body's deferred work (status emit, async submit) land. */
+  async function settle(): Promise<void> {
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve));
+    await fixture.whenStable();
+  }
 
-  it('should apply validators from field config', () => {
-    setup(createFormConfig([
-      { kind: FieldKind.TEXT, key: 'email', label: 'Email', validators: [Validators.required, Validators.email] },
-    ]));
-    expect(component.form.get('email')!.valid).toBeFalse();
-    component.form.get('email')!.setValue('test@example.com');
-    expect(component.form.get('email')!.valid).toBeTrue();
-  });
+  /** The text inputs, in render order. */
+  function inputs(): HTMLInputElement[] {
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('mn-lib-input-field input'));
+  }
 
-  it('should be invalid when required fields are empty', () => {
-    setup(createFormConfig([
-      { kind: FieldKind.TEXT, key: 'name', label: 'Name', validators: [Validators.required] },
-    ]));
-    expect(component.form.invalid).toBeTrue();
-  });
+  /** Types into an input the way a user does. */
+  async function type(input: HTMLInputElement, value: string): Promise<void> {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    await settle();
+  }
 
-  it('should be valid when required fields are filled', () => {
-    setup(createFormConfig([
-      { kind: FieldKind.TEXT, key: 'name', label: 'Name', validators: [Validators.required] },
-    ]));
-    component.form.get('name')!.setValue('John');
-    expect(component.form.valid).toBeTrue();
-  });
+  /** The submit button. */
+  function submitButton(): HTMLButtonElement {
+    return (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  }
 
-  it('should apply initial values', () => {
-    setup(createFormConfig(
-      [{ kind: FieldKind.TEXT, key: 'name', label: 'Name' }],
+  /** Submits the form, as Enter in a field does (also when the button is disabled). */
+  async function submit(): Promise<void> {
+    (fixture.nativeElement as HTMLElement).querySelector('form')!.dispatchEvent(new Event('submit'));
+    await settle();
+  }
+
+  it('renders an input per field and seeds the initial values', async () => {
+    await setup(createFormConfig(
+      [
+        { kind: FieldKind.TEXT, key: 'name', label: 'Name' },
+        { kind: FieldKind.NUMBER, key: 'age', label: 'Age' },
+      ],
       { name: 'Jane' },
     ));
-    expect(component.form.get('name')!.value).toBe('Jane');
+
+    expect(inputs().map((i) => i.type)).toEqual(['text', 'number']);
+    expect(inputs()[0].value).toBe('Jane');
   });
 
-  it('submit() should not call onComplete when form is invalid', async () => {
-    const handler = { handle: jasmine.createSpy('handle') };
-    const config = createFormConfig([
-      { kind: FieldKind.TEXT, key: 'name', label: 'Name', validators: [Validators.required] },
-    ]);
-    config.onComplete = handler;
-    setup(config);
+  it('keeps submit disabled until the validators pass', async () => {
+    await setup(createFormConfig([
+      { kind: FieldKind.TEXT, key: 'email', label: 'Email', validators: [Validators.required, Validators.email] },
+    ]));
+    expect(submitButton().disabled).toBeTrue();
 
-    await component.submit();
+    await type(inputs()[0], 'not-an-email');
+    expect(submitButton().disabled).toBeTrue();
+
+    await type(inputs()[0], 'test@example.com');
+    expect(submitButton().disabled).toBeFalse();
+  });
+
+  it('does not complete an invalid form, and shows its errors', async () => {
+    const handler = { handle: jasmine.createSpy('handle') };
+    const config = createFormConfig([requiredName()]);
+    config.onComplete = handler;
+    await setup(config);
+
+    await submit();
 
     expect(handler.handle).not.toHaveBeenCalled();
     expect(mockModalRef.close).not.toHaveBeenCalled();
+    // Every field is marked touched, so its error is announced.
+    expect(inputs()[0].getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('submit() should mark all fields as touched when invalid', async () => {
-    setup(createFormConfig([
-      { kind: FieldKind.TEXT, key: 'name', label: 'Name', validators: [Validators.required] },
-    ]));
-
-    await component.submit();
-
-    expect(component.form.get('name')!.touched).toBeTrue();
-  });
-
-  it('submit() should call onComplete and close when form is valid', async () => {
+  it('completes with the form value and closes when valid', async () => {
     const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve()) };
-    const config = createFormConfig([
-      { kind: FieldKind.TEXT, key: 'name', label: 'Name', validators: [Validators.required] },
-    ]);
+    const config = createFormConfig([requiredName()]);
     config.onComplete = handler;
-    setup(config);
+    await setup(config);
 
-    component.form.get('name')!.setValue('John');
-    await component.submit();
+    await type(inputs()[0], 'John');
+    submitButton().click();
+    await settle();
 
     expect(handler.handle).toHaveBeenCalledWith(jasmine.objectContaining({ name: 'John' }));
     expect(mockModalRef.close).toHaveBeenCalled();
   });
 
-  it('submit() should keep the form open when onComplete returns false', async () => {
+  it('keeps the form open and usable when onComplete returns false', async () => {
     const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve(false)) };
-    const config = createFormConfig([
-      { kind: FieldKind.TEXT, key: 'name', label: 'Name', validators: [Validators.required] },
-    ]);
+    const config = createFormConfig([requiredName()]);
     config.onComplete = handler;
-    setup(config);
+    await setup(config);
 
-    component.form.get('name')!.setValue('John');
-    await component.submit();
+    await type(inputs()[0], 'John');
+    await submit();
 
     expect(handler.handle).toHaveBeenCalled();
     expect(mockModalRef.close).not.toHaveBeenCalled();
-    expect(component.isSubmitting).toBeFalse();
+    expect(submitButton().disabled).toBeFalse();
   });
 
-  it('submit() should keep the form open when onComplete throws', async () => {
+  it('keeps the form open and usable when onComplete throws', async () => {
     const handler = {
-      handle: jasmine.createSpy('handle').and.returnValue(Promise.reject(new Error('rejected'))),
+      handle: jasmine.createSpy('handle').and.callFake(() => Promise.reject(new Error('rejected'))),
     };
-    const config = createFormConfig([
-      { kind: FieldKind.TEXT, key: 'name', label: 'Name', validators: [Validators.required] },
-    ]);
+    const config = createFormConfig([requiredName()]);
     config.onComplete = handler;
-    setup(config);
+    await setup(config);
 
-    component.form.get('name')!.setValue('John');
-    await component.submit();
+    await type(inputs()[0], 'John');
+    await submit();
 
     expect(handler.handle).toHaveBeenCalled();
     expect(mockModalRef.close).not.toHaveBeenCalled();
-    expect(component.isSubmitting).toBeFalse();
+    expect(submitButton().disabled).toBeFalse();
   });
 
-  it('should build rows from config.rows when provided', () => {
-    const config: FormModalConfig<Record<string, unknown>, Record<string, unknown>> = {
+  it('lays fields out in the configured rows', async () => {
+    await setup({
       kind: ModalKind.FORM,
       fields: [
         { kind: FieldKind.TEXT, key: 'a', label: 'A' },
@@ -180,22 +182,24 @@ describe('MnFormBodyComponent', () => {
           { field: { kind: FieldKind.TEXT, key: 'b', label: 'B' }, span: 1 },
         ]},
       ],
-    };
-    setup(config);
-    expect(component.rows.length).toBe(1);
-    expect(component.rows[0].columns).toBe(2);
+    });
+
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.mn-form-row');
+    expect(rows.length).toBe(1);
+    expect(rows[0].style.getPropertyValue('--mn-form-cols')).toBe('2');
+    expect(rows[0].querySelectorAll('input').length).toBe(2);
   });
 
-  it('should fallback to one row per field when no rows provided', () => {
-    setup(createFormConfig([
+  it('falls back to one row per field when no rows are configured', async () => {
+    await setup(createFormConfig([
       { kind: FieldKind.TEXT, key: 'a', label: 'A' },
       { kind: FieldKind.TEXT, key: 'b', label: 'B' },
     ]));
-    expect(component.rows.length).toBe(2);
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('.mn-form-row').length).toBe(2);
   });
 
-  it('should include top-level fields even when fieldGroups are present', () => {
-    const config: FormModalConfig<Record<string, unknown>, Record<string, unknown>> = {
+  it('renders top-level fields alongside fieldGroups', async () => {
+    await setup({
       kind: ModalKind.FORM,
       fields: [
         { kind: FieldKind.TEXT, key: 'topField', label: 'Top' },
@@ -210,110 +214,76 @@ describe('MnFormBodyComponent', () => {
           fields: []
         } as FormFieldGroup<Record<string, unknown>>
       ]
-    };
-    setup(config);
-    expect(component.fieldGroups.length).toBe(1);
-    expect(component.rows.length).toBe(1);
-    expect(component.rows[0].fields[0].field.key).toBe('topField');
+    });
 
-    // Verify DOM rendering
-    const debugElement = fixture.debugElement;
-    const groupElement = debugElement.nativeElement.querySelector('h3');
-    expect(groupElement.textContent).toContain('Group 1');
-
-    const inputFields = debugElement.nativeElement.querySelectorAll('mn-lib-input-field');
-    // One in group, one standalone
-    expect(inputFields.length).toBe(2);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('h3')!.textContent).toContain('Group 1');
+    // One in the group, one standalone.
+    expect(inputs().length).toBe(2);
   });
 
-  it('should initialize form controls with updateOn option', () => {
-    setup({
+  it('only commits an updateOn: blur field once it loses focus', async () => {
+    await setup({
       kind: ModalKind.FORM,
-      fields: [
-        {
-          kind: FieldKind.TEXT,
-          key: 'name',
-          label: 'Name',
-          updateOn: 'blur',
-          validators: [Validators.required]
-        }
-      ]
-    } as FormModalConfig<Record<string, unknown>, Record<string, unknown>>);
+      fields: [{ ...requiredName(), updateOn: 'blur' }],
+    } as Config);
 
-    const control = component.form.get('name');
-    expect(control?.updateOn).toBe('blur');
+    await type(inputs()[0], 'John');
+    expect(submitButton().disabled).toBeTrue();
+
+    inputs()[0].dispatchEvent(new Event('blur'));
+    await settle();
+    expect(submitButton().disabled).toBeFalse();
   });
 
-  it('should apply autoFocus to the correct field', fakeAsync(() => {
-    setup({
+  it('focuses the autoFocus field once the body has rendered', async () => {
+    await setup({
       kind: ModalKind.FORM,
       fields: [
         { kind: FieldKind.TEXT, key: 'field1', label: 'Field 1' },
         { kind: FieldKind.TEXT, key: 'field2', label: 'Field 2', autoFocus: true }
       ]
-    } as FormModalConfig<Record<string, unknown>, Record<string, unknown>>);
+    } as Config);
 
-    tick(150); // increased tick to ensure AfterViewInit setTimeout and internal applyAutoFocus setTimeout finish
-    fixture.detectChanges();
+    // The body waits for the modal shell to settle its own focus first.
+    await new Promise((resolve) => setTimeout(resolve, 200));
 
-    const inputFields = component.inputFields?.toArray();
-    expect(inputFields?.length).toBe(2);
-
-    const spy = spyOn(inputFields![1], 'focus');
-
-    // Re-trigger autoFocus logic
-    component.applyAutoFocus();
-    tick(100);
-
-    expect(spy).toHaveBeenCalled();
-  }));
-
-  it('should disable all controls when config.disabled is true', () => {
-    setup({
-      kind: ModalKind.FORM,
-      disabled: true,
-      fields: [
-        { kind: FieldKind.TEXT, key: 'name', label: 'Name' }
-      ]
-    } as FormModalConfig<Record<string, unknown>, Record<string, unknown>>);
-
-    expect(component.form.disabled).toBeTrue();
-    expect(component.form.get('name')?.disabled).toBeTrue();
+    expect(document.activeElement).toBe(inputs()[1]);
   });
 
-  it('should treat all fields as readOnly when config.readOnly is true', () => {
-    setup({
+  it('disables every control when config.disabled is true', async () => {
+    await setup({
+      kind: ModalKind.FORM,
+      disabled: true,
+      fields: [requiredName()],
+    } as Config);
+
+    expect(inputs()[0].disabled).toBeTrue();
+  });
+
+  it('makes every field read-only when config.readOnly is true', async () => {
+    await setup({
       kind: ModalKind.FORM,
       readOnly: true,
-      fields: [
-        { kind: FieldKind.TEXT, key: 'name', label: 'Name' }
-      ]
-    } as FormModalConfig<Record<string, unknown>, Record<string, unknown>>);
+      fields: [{ kind: FieldKind.TEXT, key: 'name', label: 'Name' }],
+    } as Config);
 
-    expect(component.isFieldReadOnly(component.config.fields[0])).toBeTrue();
-    // form should also be disabled by default if readOnly is true in ngOnInit
-    expect(component.form.disabled).toBeTrue();
+    expect(inputs()[0].disabled || inputs()[0].readOnly).toBeTrue();
   });
 
   describe('action icons', () => {
-    it('defaults the submit icon to check and the cancel icon to cross', () => {
-      setup(createFormConfig([{kind: FieldKind.TEXT, key: 'name', label: 'Name'}]));
-      expect(component.submitIcon).toBe(MN_MODAL_ACTION_ICONS.confirm);
-      expect(component.cancelIcon).toBe(MN_MODAL_ACTION_ICONS.cancel);
-      const icons = fixture.debugElement.queryAll(By.css('.mt-auto button svg'));
-      expect(icons.length).toBe(2);
+    it('draws an icon on the submit and cancel buttons by default', async () => {
+      await setup(createFormConfig([{kind: FieldKind.TEXT, key: 'name', label: 'Name'}]));
+      expect((fixture.nativeElement as HTMLElement).querySelectorAll('.mt-auto button svg').length).toBe(2);
     });
 
-    it('renders no footer icons when showActionIcons is false', () => {
-      setup({
+    it('renders no footer icons when showActionIcons is false', async () => {
+      await setup({
         kind: ModalKind.FORM,
         showActionIcons: false,
         fields: [{kind: FieldKind.TEXT, key: 'name', label: 'Name'}],
-      } as FormModalConfig<Record<string, unknown>, Record<string, unknown>>);
-      expect(component.submitIcon).toBeNull();
-      expect(component.cancelIcon).toBeNull();
-      const icons = fixture.debugElement.queryAll(By.css('.mt-auto button svg'));
-      expect(icons.length).toBe(0);
+      } as Config);
+      expect((fixture.nativeElement as HTMLElement).querySelectorAll('.mt-auto button svg').length).toBe(0);
     });
   });
 });

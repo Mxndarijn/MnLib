@@ -1,4 +1,4 @@
-import {ComponentFixture, fakeAsync, TestBed, tick} from '@angular/core/testing';
+import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {AbstractControl, AsyncValidatorFn, ValidationErrors, Validators} from '@angular/forms';
 import {HttpClientTestingModule} from '@angular/common/http/testing';
 import {By} from '@angular/platform-browser';
@@ -50,8 +50,8 @@ describe('Feature 1: Field-Level Async Validators', () => {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = mockModalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', mockModalRef);
     fixture.detectChanges();
   }
 
@@ -63,159 +63,83 @@ describe('Feature 1: Field-Level Async Validators', () => {
     };
   }
 
-  it('should register async validators on form controls', () => {
+  /** A form with one username field carrying {@link usernameAsyncValidator}. */
+  function usernameForm(onComplete?: { handle: jasmine.Spy }) {
     type Model = { username: string; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'username',
-        label: 'Username',
-        asyncValidators: [usernameAsyncValidator()],
-      })
-      .build();
-
-    setup(config);
-
-    const control = component.form.get('username')!;
-    expect(control.asyncValidator).toBeTruthy();
-  });
-
-  it('should mark control as PENDING while async validator runs', fakeAsync(() => {
-    type Model = { username: string; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'username',
-        label: 'Username',
-        asyncValidators: [usernameAsyncValidator()],
-      })
-      .build();
-
-    setup(config);
-
-    const control = component.form.get('username')!;
-    control.setValue('taken');
-
-    expect(control.status).toBe('PENDING');
-
-    tick(20);
-
-    expect(control.status).toBe('INVALID');
-    expect(control.errors).toEqual({ usernameTaken: true });
-  }));
-
-  it('should validate as VALID when async validator passes', fakeAsync(() => {
-    type Model = { username: string; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'username',
-        label: 'Username',
-        asyncValidators: [usernameAsyncValidator()],
-      })
-      .build();
-
-    setup(config);
-
-    const control = component.form.get('username')!;
-    control.setValue('available');
-    tick(20);
-
-    expect(control.status).toBe('VALID');
-    expect(control.errors).toBeNull();
-  }));
-
-  it('should combine sync and async validators', fakeAsync(() => {
-    type Model = { username: string; }
-    const config = ModalBuilder.form<Model>()
+    const builder = ModalBuilder.form<Model>()
       .field({
         kind: FieldKind.TEXT,
         key: 'username',
         label: 'Username',
         validators: [Validators.required, Validators.minLength(3)],
         asyncValidators: [usernameAsyncValidator()],
-      })
-      .build();
+      });
+    return (onComplete ? builder.onComplete(onComplete) : builder).build();
+  }
 
-    setup(config);
+  describe('with the clock mocked', () => {
+    beforeEach(() => jasmine.clock().install());
+    afterEach(() => jasmine.clock().uninstall());
 
-    const control = component.form.get('username')!;
+    it('holds the control PENDING while the async validator runs, then reports its error', () => {
+      setup(usernameForm());
 
-    // Sync validator fails first (empty)
-    control.setValue('');
-    tick(20);
-    expect(control.hasError('required')).toBeTrue();
+      const control = component.form.get('username')!;
+      control.setValue('taken');
+      expect(control.status).toBe('PENDING');
 
-    // Sync validator fails (too short)
-    control.setValue('ab');
-    tick(20);
-    expect(control.hasError('minlength')).toBeTrue();
+      jasmine.clock().tick(20);
 
-    // Sync passes, async fails
-    control.setValue('taken');
-    tick(20);
-    expect(control.hasError('usernameTaken')).toBeTrue();
+      expect(control.status).toBe('INVALID');
+      expect(control.errors).toEqual({ usernameTaken: true });
+    });
 
-    // Both pass
-    control.setValue('available');
-    tick(20);
-    expect(control.valid).toBeTrue();
-  }));
+    it('runs the sync validators first and the async one only once they pass', () => {
+      setup(usernameForm());
+      const control = component.form.get('username')!;
 
-  it('should block form submit when async validator marks field invalid', fakeAsync(() => {
-    type Model = { username: string; }
+      control.setValue('ab');
+      jasmine.clock().tick(20);
+      expect(control.hasError('minlength')).toBeTrue();
+
+      control.setValue('available');
+      jasmine.clock().tick(20);
+      expect(control.valid).toBeTrue();
+      expect(control.errors).toBeNull();
+    });
+
+    it('wires async validators on a number field too', () => {
+      type Model = { email: string; code: number; }
+      const asyncVal: AsyncValidatorFn = (ctrl) =>
+        timer(10).pipe(map(() => ctrl.value === 99 ? { invalid: true } : null));
+
+      setup(ModalBuilder.form<Model>()
+        .field({ kind: FieldKind.NUMBER, key: 'code', label: 'Code', asyncValidators: [asyncVal] })
+        .build());
+
+      component.form.get('code')!.setValue(99);
+      jasmine.clock().tick(20);
+
+      expect(component.form.get('code')!.hasError('invalid')).toBeTrue();
+    });
+  });
+
+  it('blocks submit while the async validator marks the field invalid', async () => {
     const handler = { handle: jasmine.createSpy('handle') };
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'username',
-        label: 'Username',
-        asyncValidators: [usernameAsyncValidator()],
-      })
-      .onComplete(handler)
-      .build();
+    setup(usernameForm(handler));
 
-    setup(config);
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('mn-lib-input-field input')!;
+    input.value = 'taken';
+    input.dispatchEvent(new Event('input'));
+    await new Promise((resolve) => setTimeout(resolve, 30)); // the validator answers after 10 ms
+    await fixture.whenStable();
 
-    component.form.get('username')!.setValue('taken');
-    tick(20); // let async validator complete — marks INVALID
+    (fixture.nativeElement as HTMLElement).querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
 
-    component.submit();
-    tick(0);
-
-    expect(component.form.get('username')!.status).toBe('INVALID');
     expect(handler.handle).not.toHaveBeenCalled();
-  }));
-
-  it('should support async validators on multiple field types', fakeAsync(() => {
-    type Model = { email: string; code: number; }
-    const asyncVal: AsyncValidatorFn = (ctrl) =>
-      timer(10).pipe(map(() => ctrl.value === 'bad' || ctrl.value === 99 ? { invalid: true } : null));
-
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.TEXT,
-        key: 'email',
-        label: 'Email',
-        asyncValidators: [asyncVal],
-      })
-      .field({
-        kind: FieldKind.NUMBER,
-        key: 'code',
-        label: 'Code',
-        asyncValidators: [asyncVal],
-      })
-      .build();
-
-    setup(config);
-
-    component.form.get('email')!.setValue('bad');
-    component.form.get('code')!.setValue(99);
-    tick(20);
-
-    expect(component.form.get('email')!.hasError('invalid')).toBeTrue();
-    expect(component.form.get('code')!.hasError('invalid')).toBeTrue();
-  }));
+    expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeTrue();
+  });
 });
 
 // =============================================================
@@ -236,8 +160,8 @@ describe('Feature 2: Cross-Step Validation (onBeforeComplete)', () => {
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config;
-    component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
   }
 
@@ -345,8 +269,8 @@ describe('Feature 3: Dynamic Step Visibility in Wizard', () => {
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config;
-    component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
   }
 
@@ -419,15 +343,6 @@ describe('Feature 3: Dynamic Step Visibility in Wizard', () => {
     expect(config.steps[1].visible).toBeDefined();
   });
 
-  it('isStepVisible should return true when no visible condition', () => {
-    const config = ModalBuilder.wizard()
-      .addStep('Step 1', (s) => s.body('A'))
-      .build();
-
-    setup(config);
-
-    expect(component.isStepVisible(config.steps[0])).toBeTrue();
-  });
 });
 
 // =============================================================
@@ -448,33 +363,10 @@ describe('Feature 4: WizardFlowMode.FREE', () => {
     fixture = TestBed.createComponent(MnWizardBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config;
-    component.modalRef = mockModalRef as unknown as MnModalRef<WizardResult>;
+    fixture.componentRef.setInput('config', config);
+    fixture.componentRef.setInput('modalRef', mockModalRef as unknown as MnModalRef<WizardResult>);
     fixture.detectChanges();
   }
-
-  it('should report isFreeFlow as true when flow is FREE', () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.FREE)
-      .addStep('Step 1', (s) => s.body('A'))
-      .addStep('Step 2', (s) => s.body('B'))
-      .build();
-
-    setup(config);
-
-    expect(component.isFreeFlow).toBeTrue();
-  });
-
-  it('should report isFreeFlow as false when flow is LINEAR', () => {
-    const config = ModalBuilder.wizard()
-      .flow(WizardFlowMode.LINEAR)
-      .addStep('Step 1', (s) => s.body('A'))
-      .build();
-
-    setup(config);
-
-    expect(component.isFreeFlow).toBeFalse();
-  });
 
   it('should allow direct navigation to any visible step in FREE mode', async () => {
     const config = ModalBuilder.wizard()
@@ -609,8 +501,8 @@ describe('Feature 5: File Upload Fields', () => {
     fixture = TestBed.createComponent(MnFormBodyComponent);
     component = fixture.componentInstance;
     mockModalRef = createMockModalRef();
-    component.config = config as unknown as FormModalConfig<unknown>;
-    component.modalRef = mockModalRef;
+    fixture.componentRef.setInput('config', config as unknown as FormModalConfig<unknown>);
+    fixture.componentRef.setInput('modalRef', mockModalRef);
     fixture.detectChanges();
   }
 
@@ -618,21 +510,6 @@ describe('Feature 5: File Upload Fields', () => {
     const content = new Array(size).fill('a').join('');
     return new File([content], name, { type });
   }
-
-  it('should create a form control for FILE field', () => {
-    type Model = { doc: File[]; }
-    const config = ModalBuilder.form<Model>()
-      .field({
-        kind: FieldKind.FILE,
-        key: 'doc',
-        label: 'Document',
-      })
-      .build();
-
-    setup(config);
-
-    expect(component.form.contains('doc')).toBeTrue();
-  });
 
   /** Returns the rendered MnFileInput instance for the (single) FILE field. */
   function fileInput(): MnFileInput {
@@ -772,10 +649,6 @@ describe('Feature 5: File Upload Fields', () => {
 
     expect(handler.handle).not.toHaveBeenCalled();
     expect(component.form.get('doc')!.touched).toBeTrue();
-  });
-
-  it('FieldKind.FILE should exist in enum', () => {
-    expect(FieldKind.FILE).toBe('file');
   });
 
   it('keeps only a single File when multiple is not set', () => {

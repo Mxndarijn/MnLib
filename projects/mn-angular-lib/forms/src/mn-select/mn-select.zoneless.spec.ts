@@ -1,6 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
-import { Component, provideZonelessChangeDetection } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { BehaviorSubject } from 'rxjs';
 
@@ -19,18 +18,19 @@ let locale$: BehaviorSubject<string>;
 @Component({
   standalone: true,
   imports: [MnSelect, ReactiveFormsModule],
-  template: `<mn-lib-select [props]="props" [formControl]="control"></mn-lib-select>`,
+  template: `<mn-lib-select [props]="props()" [formControl]="control"></mn-lib-select>`,
 })
 class HostComponent {
   readonly control = new FormControl<string | null>(null, Validators.required);
-  props: MnSelectProps = {
+  /** The select's props. */
+  readonly props = signal<MnSelectProps>({
     id: 'zoneless-select',
     options: [
       { label: 'Alpha', value: 'a' },
       { label: 'Beta', value: 'b' },
     ],
     mobileSheet: false,
-  };
+  });
 }
 
 /**
@@ -50,7 +50,6 @@ describe('MnSelect (zoneless change detection)', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         { provide: MnConfigService, useValue: { resolve: () => resolved as never } },
         {
           provide: MnLanguageService,
@@ -201,7 +200,6 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         { provide: MnConfigService, useValue: { resolve: () => resolved as never } },
         {
           provide: MnLanguageService,
@@ -227,9 +225,9 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
     document.getElementById('zoneless-select-shield')?.remove();
   });
 
-  /** The select under test. */
-  function select(): MnSelect {
-    return fixture.debugElement.query(By.directive(MnSelect)).componentInstance;
+  /** Whether the list is open, as the trigger announces it. */
+  function isOpen(): boolean {
+    return fixture.nativeElement.querySelector('#zoneless-select').getAttribute('aria-expanded') === 'true';
   }
 
   /** The portalled option list, wherever it lives. */
@@ -244,13 +242,10 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
   }
 
   it('adds no document or window listener while closed', () => {
-    const onClick = spyOn(select(), 'onDocumentClick').and.callThrough();
-
     document.body.click();
     window.dispatchEvent(new Event('scroll'));
 
     expect(calls.added).toEqual([]);
-    expect(onClick).not.toHaveBeenCalled();
   });
 
   it('stays open after the opening click reaches the document, then closes on an outside click', async () => {
@@ -260,7 +255,7 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
     document.body.click();
     await fixture.whenStable();
 
-    expect(select().isOpen).toBeFalse();
+    expect(isOpen()).toBeFalse();
     expect(listbox()).toBeNull();
   });
 
@@ -270,13 +265,13 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await fixture.whenStable();
 
-    expect(select().isOpen).toBeFalse();
+    expect(isOpen()).toBeFalse();
     expect(listbox()).toBeNull();
   });
 
   it('removes every listener on close', async () => {
     await openByClick();
-    select().close();
+    document.body.click();
     await fixture.whenStable();
 
     expect(calls.added.map((c) => c.type)).toContain('resize');

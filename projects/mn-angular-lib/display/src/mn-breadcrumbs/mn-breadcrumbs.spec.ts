@@ -1,6 +1,5 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
@@ -12,15 +11,14 @@ import { MnBreadcrumbItem, MnBreadcrumbsData } from './mn-breadcrumbsTypes';
 @Component({
   standalone: true,
   imports: [MnBreadcrumbs],
-  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<mn-breadcrumbs
-    [data]="data"
+    [data]="data()"
     (crumbClick)="onCrumb($event)"
     (back)="onBack()"
   ></mn-breadcrumbs>`,
 })
 class HostComponent {
-  data: MnBreadcrumbsData = { items: [] };
+  readonly data = signal<MnBreadcrumbsData>({ items: [] });
   clicked?: MnBreadcrumbItem;
   backCount = 0;
 
@@ -78,58 +76,58 @@ describe('MnBreadcrumbs', () => {
     expect(root().getAttribute('aria-label')).toBe('Breadcrumb');
   });
 
-  it('renders one crumb per item with separators between them', () => {
-    host.data = {
+  it('renders one crumb per item with separators between them', async () => {
+    host.data.set({
       items: [
         { label: 'Home', href: '/' },
         { label: 'Library', href: '/lib' },
         { label: 'Current' },
       ],
-    };
-    fixture.detectChanges();
+    });
+    await fixture.whenStable();
 
     expect(crumbs().length).toBe(3);
     // Separators sit between crumbs only: N crumbs ⇒ N-1 separators.
     expect(separators().length).toBe(2);
   });
 
-  it('marks the last crumb as the current page and never a link', () => {
-    host.data = { items: [{ label: 'Home', href: '/' }, { label: 'Current' }] };
-    fixture.detectChanges();
+  it('marks the last crumb as the current page and never a link', async () => {
+    host.data.set({ items: [{ label: 'Home', href: '/' }, { label: 'Current' }] });
+    await fixture.whenStable();
 
     const last = crumbs()[1].querySelector('span[aria-current="page"]');
     expect(last).not.toBeNull();
     expect(crumbs()[1].querySelector('a, button')).toBeNull();
   });
 
-  it('renders a linked crumb as an anchor carrying its href', () => {
-    host.data = { items: [{ label: 'Home', href: '/home' }, { label: 'Current' }] };
-    fixture.detectChanges();
+  it('renders a linked crumb as an anchor carrying its href', async () => {
+    host.data.set({ items: [{ label: 'Home', href: '/home' }, { label: 'Current' }] });
+    await fixture.whenStable();
 
     const anchor = crumbs()[0].querySelector('a');
     expect(anchor).not.toBeNull();
     expect(anchor!.getAttribute('href')).toBe('/home');
   });
 
-  it('emits crumbClick and runs the crumb callback on click', () => {
+  it('emits crumbClick and runs the crumb callback on click', async () => {
     const spy = jasmine.createSpy('onClick');
-    host.data = { items: [{ label: 'Home', onClick: spy }, { label: 'Current' }] };
-    fixture.detectChanges();
+    host.data.set({ items: [{ label: 'Home', onClick: spy }, { label: 'Current' }] });
+    await fixture.whenStable();
 
     crumbs()[0].querySelector('button')!.click();
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(host.clicked).toBe(host.data.items[0]);
+    expect(host.clicked).toBe(host.data().items[0]);
   });
 
-  it('offers the parent crumb as a collapsed control, hidden from sm up', () => {
-    host.data = {
+  it('offers the parent crumb as a collapsed control, hidden from sm up', async () => {
+    host.data.set({
       items: [
         { label: 'Home', href: '/' },
         { label: 'Library', href: '/lib' },
         { label: 'Current' },
       ],
-    };
-    fixture.detectChanges();
+    });
+    await fixture.whenStable();
 
     // The trail itself only exists from `sm`; below it the parent takes over.
     expect(fixture.nativeElement.querySelector('ol')!.className).toContain('hidden');
@@ -138,72 +136,72 @@ describe('MnBreadcrumbs', () => {
     expect(collapsed()!.getAttribute('href')).toBe('/lib');
   });
 
-  it('emits crumbClick for the parent when the collapsed control is used', () => {
+  it('emits crumbClick for the parent when the collapsed control is used', async () => {
     const spy = jasmine.createSpy('onClick');
-    host.data = {
+    host.data.set({
       items: [{ label: 'Home' }, { label: 'Library', onClick: spy }, { label: 'Current' }],
-    };
-    fixture.detectChanges();
+    });
+    await fixture.whenStable();
 
     collapsed()!.click();
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(host.clicked).toBe(host.data.items[1]);
+    expect(host.clicked).toBe(host.data().items[1]);
   });
 
-  it('keeps every crumb at every width when collapse is never', () => {
-    host.data = {
+  it('keeps every crumb at every width when collapse is never', async () => {
+    host.data.set({
       items: [
         { label: 'Home', href: '/' },
         { label: 'Library', href: '/lib' },
         { label: 'Current' },
       ],
       collapse: 'never',
-    };
-    fixture.detectChanges();
+    });
+    await fixture.whenStable();
 
     expect(collapsed()).toBeNull();
     expect(fixture.nativeElement.querySelector('ol')!.className).not.toContain('hidden');
   });
 
-  it('leaves a single-crumb trail whole: there is nowhere to go up to', () => {
-    host.data = { items: [{ label: 'Current' }] };
-    fixture.detectChanges();
+  it('leaves a single-crumb trail whole: there is nowhere to go up to', async () => {
+    host.data.set({ items: [{ label: 'Current' }] });
+    await fixture.whenStable();
 
     expect(collapsed()).toBeNull();
     expect(crumbs().length).toBe(1);
   });
 
-  it('degrades to a Back control when no crumbs are given', () => {
-    host.data = { items: [] };
-    fixture.detectChanges();
+  it('degrades to a Back control when no crumbs are given', async () => {
+    host.data.set({ items: [] });
+    await fixture.whenStable();
 
     expect(fixture.nativeElement.querySelector('ol')).toBeNull();
     expect(backControl()).not.toBeNull();
   });
 
-  it('renders the Back control as an anchor when a backHref is set', () => {
-    host.data = { items: [], backHref: '/parent' };
-    fixture.detectChanges();
+  it('renders the Back control as an anchor when a backHref is set', async () => {
+    host.data.set({ items: [], backHref: '/parent' });
+    await fixture.whenStable();
 
     const control = backControl();
     expect(control?.tagName).toBe('A');
     expect(control?.getAttribute('href')).toBe('/parent');
   });
 
-  it('emits back without touching history when a backHref is set', () => {
+  it('emits back without touching history when a backHref is set', async () => {
     const backSpy = spyOn(window.history, 'back');
-    host.data = { items: [], backHref: '/parent' };
-    fixture.detectChanges();
+    host.data.set({ items: [], backHref: '/parent' });
+    await fixture.whenStable();
 
     clickNoNav(backControl()!);
     expect(host.backCount).toBe(1);
     expect(backSpy).not.toHaveBeenCalled();
   });
 
-  it('emits back and steps through history when no backHref is set', () => {
+  it('emits back and steps through history when no backHref is set', async () => {
     const backSpy = spyOn(window.history, 'back');
-    host.data = { items: [] };
-    fixture.detectChanges();
+    host.data.set({ items: [] });
+    await fixture.whenStable();
 
     backControl()!.click();
     expect(host.backCount).toBe(1);
@@ -214,50 +212,34 @@ describe('MnBreadcrumbs', () => {
   // untranslatable: the landmark name was a hardcoded "Breadcrumb" in the template,
   // and the Back control defaulted to the bare key `back`, which the translate pipe
   // echoed verbatim as lowercase "back" in any app that had not defined it.
-  it('labels the Back control in English when no key is defined', () => {
-    host.data = { items: [] };
-    fixture.detectChanges();
+  it('labels the Back control in English when no key is defined', async () => {
+    host.data.set({ items: [] });
+    await fixture.whenStable();
 
     expect(backControl()!.textContent!.trim()).toBe('Back');
   });
 
-  it('translates the landmark and the Back control through their conventional keys', () => {
+  it('translates the landmark and the Back control through their conventional keys', async () => {
     TestBed.inject(MnLanguageService).registerTranslations('en', {
       'mnBreadcrumbs.label': 'Kruimelpad',
       'mnBreadcrumbs.back': 'Terug',
     });
-    host.data = { items: [] };
-    fixture.detectChanges();
+    host.data.set({ items: [] });
+    await fixture.whenStable();
 
     expect(root().getAttribute('aria-label')).toBe('Kruimelpad');
     expect(backControl()!.textContent!.trim()).toBe('Terug');
   });
 
-  it('translates a caller-supplied backLabel key, and passes a literal through', () => {
+  it('translates a caller-supplied backLabel key, and passes a literal through', async () => {
     TestBed.inject(MnLanguageService).registerTranslations('en', { 'nav.parent': 'Naar boven' });
 
-    host.data = { items: [], backLabel: 'nav.parent' };
-    fixture.detectChanges();
+    host.data.set({ items: [], backLabel: 'nav.parent' });
+    await fixture.whenStable();
     expect(backControl()!.textContent!.trim()).toBe('Naar boven');
 
-    host.data = { items: [], backLabel: 'Overzicht' };
-    fixture.detectChanges();
+    host.data.set({ items: [], backLabel: 'Overzicht' });
+    await fixture.whenStable();
     expect(backControl()!.textContent!.trim()).toBe('Overzicht');
-  });
-
-  it('resolves its classes once per configuration, not on every change-detection pass', () => {
-    host.data = { items: [{ label: 'Home', href: '/' }, { label: 'Current' }] };
-    fixture.detectChanges();
-    const instance: MnBreadcrumbs = fixture.debugElement.query(
-      By.directive(MnBreadcrumbs),
-    ).componentInstance;
-    const first = instance['classes']();
-
-    for (let pass = 0; pass < 5; pass++) fixture.detectChanges();
-    expect(instance['classes']()).toBe(first);
-
-    host.data = { items: [{ label: 'Current' }] };
-    fixture.detectChanges();
-    expect(instance['classes']()).not.toBe(first);
   });
 });

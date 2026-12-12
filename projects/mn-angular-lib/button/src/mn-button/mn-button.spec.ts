@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { MnButton } from './mn-button';
@@ -8,11 +8,11 @@ import { MnButtonTypes } from './mn-buttonTypes';
 @Component({
   standalone: true,
   imports: [MnButton],
-  changeDetection: ChangeDetectionStrategy.Eager,
-  template: `<button mnButton [data]="data">Label</button>`,
+  template: `<button mnButton [data]="data()">Label</button>`,
 })
 class HostComponent {
-  data: Partial<MnButtonTypes> = {};
+  /** Props handed to the component under test. */
+  readonly data = signal<Partial<MnButtonTypes>>({});
 }
 
 describe('MnButton', () => {
@@ -42,9 +42,9 @@ describe('MnButton', () => {
     expect(button().getAttribute('aria-busy')).toBeNull();
   });
 
-  it('shows a spinner and blocks interaction while loading', () => {
-    host.data = { loading: true };
-    fixture.detectChanges();
+  it('shows a spinner and blocks interaction while loading', async () => {
+    host.data.set({ loading: true });
+    await fixture.whenStable();
 
     expect(spinner()).not.toBeNull();
     expect(button().hasAttribute('disabled')).toBe(true);
@@ -52,9 +52,9 @@ describe('MnButton', () => {
     expect(button().getAttribute('aria-busy')).toBe('true');
   });
 
-  it('blocks interaction when disabled without marking it busy', () => {
-    host.data = { disabled: true };
-    fixture.detectChanges();
+  it('blocks interaction when disabled without marking it busy', async () => {
+    host.data.set({ disabled: true });
+    await fixture.whenStable();
 
     expect(spinner()).toBeNull();
     expect(button().hasAttribute('disabled')).toBe(true);
@@ -62,20 +62,20 @@ describe('MnButton', () => {
     expect(button().getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('removes the spinner and unblocks when loading clears', () => {
-    host.data = { loading: true };
-    fixture.detectChanges();
-    host.data = { loading: false };
-    fixture.detectChanges();
+  it('removes the spinner and unblocks when loading clears', async () => {
+    host.data.set({ loading: true });
+    await fixture.whenStable();
+    host.data.set({ loading: false });
+    await fixture.whenStable();
 
     expect(spinner()).toBeNull();
     expect(button().getAttribute('disabled')).toBeNull();
     expect(button().getAttribute('aria-busy')).toBeNull();
   });
 
-  it('renders a circular icon button: square, padding-free, fully rounded', () => {
-    host.data = { shape: 'circle', size: 'md' };
-    fixture.detectChanges();
+  it('renders a circular icon button: square, padding-free, fully rounded', async () => {
+    host.data.set({ shape: 'circle', size: 'md' });
+    await fixture.whenStable();
 
     const cls = button().className;
     expect(cls).toContain('rounded-full');
@@ -84,9 +84,9 @@ describe('MnButton', () => {
     expect(cls).toContain('w-10');
   });
 
-  it('sizes a square icon button off `size`', () => {
-    host.data = { shape: 'square', size: 'sm' };
-    fixture.detectChanges();
+  it('sizes a square icon button off `size`', async () => {
+    host.data.set({ shape: 'square', size: 'sm' });
+    await fixture.whenStable();
 
     const cls = button().className;
     expect(cls).toContain('rounded-md');
@@ -94,9 +94,9 @@ describe('MnButton', () => {
     expect(cls).toContain('w-8');
   });
 
-  it('renders a ghost button transparent with a hover surface', () => {
-    host.data = { variant: 'ghost', color: 'gray' };
-    fixture.detectChanges();
+  it('renders a ghost button transparent with a hover surface', async () => {
+    host.data.set({ variant: 'ghost', color: 'gray' });
+    await fixture.whenStable();
 
     const cls = button().className;
     expect(cls).toContain('bg-transparent');

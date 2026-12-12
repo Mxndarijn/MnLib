@@ -6,9 +6,6 @@ import { MN_IN_BOTTOM_SHEET, MN_IN_MODAL } from 'mn-angular-lib/core';
 import { MnSelect } from './mn-select';
 import { MnMultiSelect } from '../mn-multi-select/mn-multi-select';
 
-/** The private narrow-viewport flag both selects set from a media query. */
-type Narrowable = { isNarrowViewport: boolean };
-
 /**
  * A select on a phone opens its options as a bottom sheet of its own. Inside a sheet (an
  * mn-bottom-sheet, or a modal, which is one on a phone) that stacked a second sheet over the
@@ -22,45 +19,75 @@ describe('mn-select and mn-multi-select inside a sheet', () => {
     { label: 'Editor', value: 'editor' },
   ];
 
+  beforeEach(() => {
+    // A phone-width viewport: every width query matches, everything else (reduced motion) does not.
+    spyOn(window, 'matchMedia').and.callFake(
+      (query: string) =>
+        ({
+          matches: query.includes('max-width'),
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+  });
+
+  afterEach(() => {
+    document.getElementById('probe-listbox')?.remove();
+    document.getElementById('probe-shield')?.remove();
+    document.querySelectorAll('body > mn-bottom-sheet').forEach((sheet) => sheet.remove());
+  });
+
   /**
-   * Creates one select on a narrow screen.
+   * Opens one select on a narrow screen with a click on its trigger.
    * @param component The select component.
    * @param providers What the select's surroundings provide.
-   * @returns The component instance.
    */
-  function narrow<C>(component: Type<C>, providers: unknown[] = []): C {
+  async function openNarrow<C>(component: Type<C>, providers: unknown[] = []): Promise<void> {
     TestBed.configureTestingModule({
       imports: [component],
       providers: [provideHttpClient(withXhr()), provideHttpClientTesting(), ...(providers as never[])],
     });
     const fixture = TestBed.createComponent(component);
-    (fixture.componentInstance as { props: unknown }).props = { id: 'probe', options };
-    fixture.detectChanges();
-    (fixture.componentInstance as unknown as Narrowable).isNarrowViewport = true;
-    return fixture.componentInstance;
+    fixture.componentRef.setInput('props', { id: 'probe', options });
+    await fixture.whenStable();
+    (fixture.nativeElement.querySelector('[role="combobox"]') as HTMLElement).click();
+    await fixture.whenStable();
   }
 
-  it('opens a sheet of its own on a phone outside any sheet', () => {
-    const select = narrow(MnSelect);
-    expect(select.isSheet).toBeTrue();
-    expect(select.shieldClasses).not.toContain('bg-black');
+  /** The bottom sheet the options opened in, if any. */
+  const sheet = (): Element | null => document.querySelector('mn-bottom-sheet');
+
+  /** The click shield behind an anchored panel, if any. */
+  const shield = (): HTMLElement | null => document.getElementById('probe-shield');
+
+  it('opens a sheet of its own on a phone outside any sheet', async () => {
+    await openNarrow(MnSelect);
+
+    expect(sheet()).not.toBeNull();
+    expect(shield()).toBeNull();
   });
 
-  it('opens a dropdown inside a bottom sheet, dimmed and above the sheet', () => {
-    const select = narrow(MnSelect, [{ provide: MN_IN_BOTTOM_SHEET, useValue: true }]);
-    expect(select.isSheet).toBeFalse();
-    expect(select.shieldClasses).toContain('bg-black/30');
-    expect(select.shieldClasses).toContain('z-[10000]');
-    expect(select.panelClasses).toContain('z-[10001]');
+  it('opens a dropdown inside a bottom sheet, dimmed and above the sheet', async () => {
+    await openNarrow(MnSelect, [{ provide: MN_IN_BOTTOM_SHEET, useValue: true }]);
+
+    expect(sheet()).toBeNull();
+    expect(shield()!.classList).toContain('bg-black/30');
+    expect(shield()!.classList).toContain('z-[10000]');
+    expect(document.getElementById('probe-listbox')!.classList).toContain('z-[10001]');
   });
 
-  it('opens a dropdown inside a modal', () => {
-    expect(narrow(MnSelect, [{ provide: MN_IN_MODAL, useValue: true }]).isSheet).toBeFalse();
+  it('opens a dropdown inside a modal', async () => {
+    await openNarrow(MnSelect, [{ provide: MN_IN_MODAL, useValue: true }]);
+
+    expect(sheet()).toBeNull();
+    expect(shield()).not.toBeNull();
   });
 
-  it('does the same for a multi-select', () => {
-    const multi = narrow(MnMultiSelect, [{ provide: MN_IN_BOTTOM_SHEET, useValue: true }]);
-    expect(multi.isSheet).toBeFalse();
-    expect(multi.shieldClasses).toContain('bg-black/30');
+  it('does the same for a multi-select', async () => {
+    await openNarrow(MnMultiSelect, [{ provide: MN_IN_BOTTOM_SHEET, useValue: true }]);
+
+    expect(sheet()).toBeNull();
+    expect(shield()!.classList).toContain('bg-black/30');
   });
 });
