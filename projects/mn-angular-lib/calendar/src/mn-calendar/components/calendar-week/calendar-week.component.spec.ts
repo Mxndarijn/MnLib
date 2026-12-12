@@ -72,26 +72,29 @@ describe('CalendarWeekComponent vertical scroll', () => {
   /** Renders, then constrains the week host like calendar-view's sized panel does in the app. */
   async function renderConstrained(): Promise<HTMLElement> {
     fixture.detectChanges();
-    const host = fixture.debugElement.query(By.directive(CalendarWeekComponent)).nativeElement as HTMLElement;
+    const host = fixture.debugElement.query(By.directive(CalendarWeekComponent))
+      .nativeElement as HTMLElement;
     host.style.height = '200px';
     host.style.display = 'flex';
     host.style.flexDirection = 'column';
     host.style.overflow = 'hidden';
     await settle(fixture);
     const grid = host.querySelector('[role="grid"]')!;
-    const body = Array.from(grid.children).find((c) => /auto|scroll/.test(getComputedStyle(c).overflowY));
+    const body = Array.from(grid.children).find((c) =>
+      /auto|scroll/.test(getComputedStyle(c).overflowY),
+    );
     if (!body) throw new Error('the week grid has no scrolling body');
     return body as HTMLElement;
   }
 
-  it('scrolls to the first event once the new week\'s events arrive after the date change', async () => {
+  it("scrolls to the first event once the new week's events arrive after the date change", async () => {
     const notThisWeek = new Date(2031, 2, 4, 12, 0, 0);
     const el = await renderConstrained();
 
     // calendar-view emits the new date first and only then requests its events.
     fixture.componentInstance.focus$.next(notThisWeek);
     await settle(fixture);
-    expect(el.scrollTop).withContext('no events yet: start at the top').toBe(0);
+    expect(el.scrollTop, 'no events yet: start at the top').toBe(0);
 
     fixture.componentInstance.events$.next([
       {

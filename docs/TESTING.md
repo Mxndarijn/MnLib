@@ -5,17 +5,23 @@ removed, not kept for coverage.
 
 ## 1. Zoneless, like the apps
 
-The apps that use MnLib run without zone.js, so the specs do too: zone.js is not loaded in the
-test target, and TestBed runs zoneless by default. A component that only repainted because zone.js
-happened to tick fails here instead of in an app.
+The apps that use MnLib run without zone.js, so the specs do too: `src/test-providers.ts` (the
+test target's `providersFile`) gives every TestBed `provideZonelessChangeDetection()`. zone.js is
+still installed as an optional peer of `@angular/core`, and the unit-test builder loads it for a
+library target, so the providers file is what keeps the tests zoneless: don't remove it. A component
+that only repainted because zone.js happened to tick fails here instead of in an app.
 
 - Don't add `zone.js` back to the test polyfills, and don't use `fakeAsync`, `tick`, `flush` or
   `waitForAsync` (they need zone.js).
-- For time, prefer an awaited real short delay (a 300 ms debounce: wait 350 ms). `jasmine.clock()`
-  also mocks the `setTimeout` Angular's zoneless scheduler renders with, so under it
-  `whenStable()` never settles; use it only for pure timers (a store, a toast countdown) and render
-  with `fixture.detectChanges()` while it is installed. Install it before the timer starts.
-- `provideZonelessChangeDetection()` in a spec is redundant; leave it out of new specs.
+- For time, prefer an awaited real short delay (a 300 ms debounce: wait 350 ms). Fake timers
+  (`vi.useFakeTimers()`) also mock the `setTimeout` Angular's zoneless scheduler renders with, so
+  under them `whenStable()` never settles; use them only for pure timers (a store, a toast
+  countdown), render with `fixture.detectChanges()` while they are on, and `vi.useRealTimers()` in
+  `afterEach`. Turn them on before the timer starts.
+- `vi.spyOn` calls through to the real function, unlike Jasmine's `spyOn`. To stub, add
+  `.mockImplementation(...)` or `.mockReturnValue(...)`; `src/test-setup.ts` runs `vi.restoreAllMocks()` after every test.
+- `provideZonelessChangeDetection()` in a spec is redundant (the providers file has it); leave it
+  out of new specs.
 
 ## 2. Drive it like a consumer, through a host
 
@@ -62,12 +68,22 @@ Every test pins something a consumer relies on and that an innocent-looking chan
 
 ## 4. Coverage
 
-`karma.conf.js` holds a coverage gate. Rewrite low-value tests in place so the branches they
+`angular.json` (`coverageThresholds`) holds a coverage gate. Rewrite low-value tests in place so the branches they
 exercise keep running; delete a test only when another one covers the same branch, or when the code
 it covered is gone.
 
 ## 5. Runner
 
-The specs run on Karma and Jasmine (`@angular/build:karma`). Angular's default runner for new
-projects is now Vitest and Karma is deprecated; moving to `@angular/build:unit-test` is a separate
-step and does not change any rule above.
+Vitest in browser mode (`@angular/build:unit-test`, Playwright's headless Chromium), so layout,
+focus, `ResizeObserver` and `matchMedia` are real. The viewport is pinned to 800x600 in
+`angular.json`; a spec that needs a phone width stubs `matchMedia` or sizes its own container.
+Coverage thresholds live in `angular.json` (`coverageThresholds`); ratchet them up by hand when
+coverage rises, never lower them to make a PR pass.
+
+```
+npx ng test mn-angular-lib --watch=false                       # everything
+npx ng test mn-angular-lib --watch=false --include="forms/**/*.spec.ts"  # one entry point
+npx ng test mn-angular-lib --watch=false --coverage            # with the CI gate
+```
+
+A first run on a new machine needs the browser: `npx playwright install chromium-headless-shell`.

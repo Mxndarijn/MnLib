@@ -88,7 +88,7 @@ describe('MnInputField decimals', () => {
     await fixture.whenStable();
 
     expect(input().value).toBe('12.30');
-    expect(fixture.componentInstance.control.touched).toBeTrue();
+    expect(fixture.componentInstance.control.touched).toBe(true);
   });
 
   it('leaves an empty field empty', async () => {

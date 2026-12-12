@@ -74,13 +74,16 @@ describe('CalendarDayComponent vertical scroll (R7QVk8rz / G6pB4jWN)', () => {
 
   /** The day view's host element. */
   function dayEl(): HTMLElement {
-    return fixture.debugElement.query(By.directive(CalendarDayComponent)).nativeElement as HTMLElement;
+    return fixture.debugElement.query(By.directive(CalendarDayComponent))
+      .nativeElement as HTMLElement;
   }
 
   /** The grid's vertically scrolling body. */
   function scroller(): HTMLElement {
     const grid = dayEl().querySelector('[role="grid"]')!;
-    const body = Array.from(grid.children).find((c) => /auto|scroll/.test(getComputedStyle(c).overflowY));
+    const body = Array.from(grid.children).find((c) =>
+      /auto|scroll/.test(getComputedStyle(c).overflowY),
+    );
     if (!body) throw new Error('the day grid has no scrolling body');
     return body as HTMLElement;
   }
@@ -101,9 +104,10 @@ describe('CalendarDayComponent vertical scroll (R7QVk8rz / G6pB4jWN)', () => {
 
     const el = scroller();
     // Fail-before: overflow-hidden + minmax(1.5rem,1fr) kept scrollHeight ≈ clientHeight.
-    expect(el.scrollHeight)
-      .withContext(`expected scrollable body: scroll=${el.scrollHeight} client=${el.clientHeight}`)
-      .toBeGreaterThan(el.clientHeight + 100);
+    expect(
+      el.scrollHeight,
+      `expected scrollable body: scroll=${el.scrollHeight} client=${el.clientHeight}`,
+    ).toBeGreaterThan(el.clientHeight + 100);
 
     el.scrollTop = el.scrollHeight;
     expect(el.scrollTop).toBeGreaterThan(0);
@@ -128,10 +132,10 @@ describe('CalendarDayComponent vertical scroll (R7QVk8rz / G6pB4jWN)', () => {
     await settle(fixture);
   }
 
-  it('scrolls to the first event once that date\'s events arrive after the date change', async () => {
+  it("scrolls to the first event once that date's events arrive after the date change", async () => {
     await openThenChangeDate();
     const el = scroller();
-    expect(el.scrollTop).withContext('no events yet: start at the top').toBe(0);
+    expect(el.scrollTop, 'no events yet: start at the top').toBe(0);
 
     fixture.componentInstance.events$.next([eveningEvent()]);
     await settle(fixture);
@@ -139,7 +143,7 @@ describe('CalendarDayComponent vertical scroll (R7QVk8rz / G6pB4jWN)', () => {
     expect(el.scrollTop).toBeGreaterThan(50);
   });
 
-  it('keeps the user\'s position when they scroll before the events arrive', async () => {
+  it("keeps the user's position when they scroll before the events arrive", async () => {
     await openThenChangeDate();
     const el = scroller();
     el.dispatchEvent(new WheelEvent('wheel'));
@@ -200,7 +204,9 @@ describe('CalendarDayComponent rendering', () => {
   it('updates the rendered event in place when the same event is re-emitted', async () => {
     fixture.componentInstance.events$.next([ev('a', 9)]);
     await settle(fixture);
-    const first = fixture.debugElement.query(By.directive(CalendarEventDefaultComponent)).nativeElement;
+    const first = fixture.debugElement.query(
+      By.directive(CalendarEventDefaultComponent),
+    ).nativeElement;
 
     // The host re-emits its list: the view splits it into fresh `{...event}` copies.
     fixture.componentInstance.events$.next([{ ...ev('a', 9), title: 'Renamed' }]);

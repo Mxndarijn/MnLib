@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -137,8 +138,8 @@ describe('MnTabComponent', () => {
   });
 
   it('emits, activates and deactivates when a tab is clicked', async () => {
-    const onClick = jasmine.createSpy('onClick');
-    const onDeactivate = jasmine.createSpy('onDeactivate');
+    const onClick = vi.fn().mockName('onClick');
+    const onDeactivate = vi.fn().mockName('onDeactivate');
     const items: MnTabItem[] = [
       { label: 'One', onDeactivate },
       { label: 'Two', onClick },
@@ -155,7 +156,7 @@ describe('MnTabComponent', () => {
   });
 
   it('does nothing when the already active tab is clicked again', async () => {
-    const onClick = jasmine.createSpy('onClick');
+    const onClick = vi.fn().mockName('onClick');
     fixture = await render({ items: [{ label: 'One', onClick }], defaultActive: 0 });
 
     tabElements(fixture)[0].click();
@@ -192,7 +193,7 @@ describe('MnTabComponent', () => {
     const tabs = (): HTMLElement[] => tabElements(fixture);
 
     const right = await press(tabs()[0], 'ArrowRight');
-    expect(right.defaultPrevented).toBeTrue();
+    expect(right.defaultPrevented).toBe(true);
     expect(selected(fixture)).toBe('Two');
     expect(document.activeElement).toBe(tabs()[1]);
     expect(tabs().map((tab) => tab.getAttribute('tabindex'))).toEqual(['-1', '0', '-1']);
@@ -229,14 +230,14 @@ describe('MnTabComponent', () => {
 
     const space = await press(tabs()[1], ' ');
     expect(selected(fixture)).toBe('Two');
-    expect(space.defaultPrevented).toBeTrue();
+    expect(space.defaultPrevented).toBe(true);
   });
 
   it('leaves other keys alone, so Tab still leaves the bar', async () => {
     fixture = await render(dataSource(['One', 'Two']));
 
     const tab = await press(tabElements(fixture)[0], 'Tab');
-    expect(tab.defaultPrevented).toBeFalse();
+    expect(tab.defaultPrevented).toBe(false);
     expect(selected(fixture)).toBe('One');
   });
 
@@ -281,7 +282,7 @@ describe('MnTabComponent', () => {
     fixture = await render(dataSource(['One', 'Two', 'Three']));
     await settleObservers();
     const wrapper: HTMLElement = fixture.nativeElement.querySelector('.scrollbar-hide');
-    const scrollWidth = spyOnProperty(wrapper, 'scrollWidth').and.callThrough();
+    const scrollWidth = vi.spyOn(wrapper, 'scrollWidth', 'get');
 
     for (let pass = 0; pass < 5; pass++) {
       fixture.componentRef.changeDetectorRef.markForCheck();
@@ -357,14 +358,14 @@ describe('MnTabComponent', () => {
     it('scrolls most of a visible width towards the pressed edge', async () => {
       const wrapper = await renderBar(LONG_LABELS, 120);
       // scrollBy is overloaded; pin the options-object form the component calls.
-      const scrollBy = spyOn(wrapper, 'scrollBy') as jasmine.Spy<(options: ScrollToOptions) => void>;
+      const scrollBy = vi.spyOn(wrapper, 'scrollBy').mockReturnValue(undefined) as Mock;
 
       chevron('end')!.click();
-      expect(scrollBy).toHaveBeenCalledWith(jasmine.objectContaining({ left: 90 }));
+      expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: 90 }));
 
       await scrollToEnd(wrapper);
       chevron('start')!.click();
-      expect(scrollBy).toHaveBeenCalledWith(jasmine.objectContaining({ left: -90 }));
+      expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: -90 }));
     });
 
     it('keeps the chevrons out of the Tab order and the accessibility tree', async () => {
@@ -392,7 +393,7 @@ describe('MnTabComponent', () => {
 
 describe('MnTabComponent URL sync', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let navigate: jasmine.Spy;
+  let navigate: Mock;
   let queryParams: BehaviorSubject<ParamMap>;
 
   /**
@@ -402,7 +403,7 @@ describe('MnTabComponent URL sync', () => {
    */
   async function setup(params: Record<string, string> = {}): Promise<void> {
     queryParams = new BehaviorSubject<ParamMap>(convertToParamMap(params));
-    navigate = jasmine.createSpy('navigate').and.resolveTo(true);
+    navigate = vi.fn().mockName('navigate').mockResolvedValue(true);
     const route = {
       queryParamMap: queryParams.asObservable(),
       snapshot: {
@@ -435,7 +436,7 @@ describe('MnTabComponent URL sync', () => {
 
   it('restores the tab the URL names, slugging the label key, and announces it', async () => {
     await setup({ tab: 'tab-invites' });
-    const onClick = jasmine.createSpy('onClick');
+    const onClick = vi.fn().mockName('onClick');
     const items: MnTabItem[] = [
       { label: 'members.tabMembers' },
       { label: 'members.tabInvites', onClick },
@@ -450,8 +451,11 @@ describe('MnTabComponent URL sync', () => {
 
   it('stays quiet when the URL names the tab that is default anyway', async () => {
     await setup({ tab: 'one' });
-    const onClick = jasmine.createSpy('onClick');
-    fixture = await render({ items: [{ label: 'One', onClick }, { label: 'Two' }], defaultActive: 0 });
+    const onClick = vi.fn().mockName('onClick');
+    fixture = await render({
+      items: [{ label: 'One', onClick }, { label: 'Two' }],
+      defaultActive: 0,
+    });
 
     expect(onClick).not.toHaveBeenCalled();
     expect(fixture.componentInstance.emitted).toEqual([]);
@@ -512,8 +516,11 @@ describe('MnTabComponent URL sync', () => {
 
   it('follows a URL change made after render, as a back button or deep link does', async () => {
     await setup({ tab: 'one' });
-    const onClick = jasmine.createSpy('onClick');
-    fixture = await render({ items: [{ label: 'One' }, { label: 'Two', onClick }], defaultActive: 0 });
+    const onClick = vi.fn().mockName('onClick');
+    fixture = await render({
+      items: [{ label: 'One' }, { label: 'Two', onClick }],
+      defaultActive: 0,
+    });
 
     // The URL moves with no click landing on this component; nothing forces a render here,
     // because forcing one is exactly what would hide a missing markForCheck.
@@ -528,7 +535,7 @@ describe('MnTabComponent URL sync', () => {
     await setup();
     fixture = await render(dataSource(['One', 'Two']));
     // The navigation is still in flight: the URL says nothing yet while the consumer reacts.
-    navigate.and.returnValue(new Promise<boolean>(() => undefined));
+    navigate.mockReturnValue(new Promise<boolean>(() => undefined));
 
     tabElements(fixture)[1].click();
     fixture.componentInstance.ds.set(dataSource(['One', 'Two']));
@@ -539,7 +546,7 @@ describe('MnTabComponent URL sync', () => {
 
   it('announces a restored tab once, not on every items rebuild', async () => {
     await setup({ tab: 'two' });
-    const onClick = jasmine.createSpy('onClick');
+    const onClick = vi.fn().mockName('onClick');
     /** A fresh copy of the same two tabs, as a computed data source would produce. */
     const rebuild = (): MnTabDataSource => ({
       items: [{ label: 'One' }, { label: 'Two', onClick }],
@@ -598,7 +605,9 @@ describe('MnTabComponent URL sync (routed)', () => {
    * @param harness - The routed harness the host is rendered in.
    */
   function tabs(harness: RouterTestingHarness): HTMLElement[] {
-    return Array.from(harness.routeNativeElement?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
+    return Array.from(
+      harness.routeNativeElement?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [],
+    );
   }
 
   it('changes only the query string, keeping the path and other parameters', async () => {

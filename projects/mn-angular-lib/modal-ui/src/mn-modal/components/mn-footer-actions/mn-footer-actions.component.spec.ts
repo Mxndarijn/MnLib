@@ -22,19 +22,23 @@ describe('MnFooterActionsComponent icon position', () => {
    */
   function iconIsAfterLabel(button: HTMLButtonElement): boolean {
     const svg = button.querySelector('svg')!;
-    const label = [...button.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())!;
+    const label = [...button.childNodes].find(
+      (n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim(),
+    )!;
     return !!(label.compareDocumentPosition(svg) & Node.DOCUMENT_POSITION_FOLLOWING);
   }
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [MnFooterActionsComponent] }).compileComponents();
+    await TestBed.configureTestingModule({
+      imports: [MnFooterActionsComponent],
+    }).compileComponents();
     fixture = TestBed.createComponent(MnFooterActionsComponent);
   });
 
   it('draws the icon before the label by default', () => {
     const button = render({ label: 'Opslaan', style: ActionStyle.PRIMARY });
     expect(button.querySelector('svg')).not.toBeNull();
-    expect(iconIsAfterLabel(button)).toBeFalse();
+    expect(iconIsAfterLabel(button)).toBe(false);
   });
 
   it('draws the icon after the label with iconPosition end', () => {
@@ -45,6 +49,6 @@ describe('MnFooterActionsComponent icon position', () => {
       iconPosition: 'end',
     });
     expect(button.querySelectorAll('svg').length).toBe(1);
-    expect(iconIsAfterLabel(button)).toBeTrue();
+    expect(iconIsAfterLabel(button)).toBe(true);
   });
 });

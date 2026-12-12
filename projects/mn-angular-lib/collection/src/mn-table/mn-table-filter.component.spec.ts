@@ -103,8 +103,9 @@ describe('MnTable column filters', () => {
 
   /** The names in the rendered body rows. */
   function names(): string[] {
-    return Array.from(fixture.nativeElement.querySelectorAll('tbody tr td:first-child'))
-      .map((cell) => (cell as HTMLElement).textContent?.trim() ?? '');
+    return Array.from(fixture.nativeElement.querySelectorAll('tbody tr td:first-child')).map(
+      (cell) => (cell as HTMLElement).textContent?.trim() ?? '',
+    );
   }
 
   /** Types into a column's text filter. */
@@ -117,14 +118,17 @@ describe('MnTable column filters', () => {
 
   /** Opens the age multi-select filter and toggles the options with the given labels. */
   async function toggleAges(labels: string[]): Promise<void> {
-    const trigger = fixture.nativeElement.querySelector('#mn-table-filter-inline-age') as HTMLElement;
+    const trigger = fixture.nativeElement.querySelector(
+      '#mn-table-filter-inline-age',
+    ) as HTMLElement;
     if (trigger.getAttribute('aria-expanded') !== 'true') {
       trigger.click();
       await fixture.whenStable();
     }
     for (const label of labels) {
-      const option = Array.from(document.querySelectorAll('[role="option"]'))
-        .find((o) => o.textContent?.trim() === label) as HTMLElement;
+      const option = Array.from(document.querySelectorAll('[role="option"]')).find(
+        (o) => o.textContent?.trim() === label,
+      ) as HTMLElement;
       option.click();
       await fixture.whenStable();
     }
@@ -159,7 +163,7 @@ describe('MnTable column filters', () => {
 
     const filterRow: HTMLTableRowElement =
       fixture.nativeElement.querySelector('thead tr:nth-child(2)');
-    expect(filterRow).withContext('inline filter row should be rendered').toBeTruthy();
+    expect(filterRow, 'inline filter row should be rendered').toBeTruthy();
 
     expect(filterRow.cells.length).toBe(2);
     for (const cell of Array.from(filterRow.cells)) {
@@ -237,38 +241,57 @@ describe('MnTable column filters', () => {
   });
 
   it('resets to the first page when a filter changes', async () => {
-    await render(makeDataSource([nameColumn()], undefined, {
-      paginationMode: 'client-side-pagination',
-      pageSize: 1,
-      pageSizeOptions: [1],
-    }));
-    (fixture.nativeElement.querySelector('button[aria-label="Last page"]') as HTMLButtonElement).click();
+    await render(
+      makeDataSource([nameColumn()], undefined, {
+        paginationMode: 'client-side-pagination',
+        pageSize: 1,
+        pageSizeOptions: [1],
+      }),
+    );
+    (
+      fixture.nativeElement.querySelector('button[aria-label="Last page"]') as HTMLButtonElement
+    ).click();
     await fixture.whenStable();
-    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('3');
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe(
+      '3',
+    );
 
     await typeFilter('name', 'a');
-    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('1');
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe(
+      '1',
+    );
   });
 
   it('clears every filter from the filter sheet, telling the consumer and showing all rows again', async () => {
     const received: MnColumnFilter[][] = [];
-    await render(makeDataSource([nameColumn()], (filters) => received.push(filters)), 375);
-    (fixture.nativeElement.querySelector('button[aria-controls="mn-table-filters-panel"]') as HTMLButtonElement).click();
+    await render(
+      makeDataSource([nameColumn()], (filters) => received.push(filters)),
+      375,
+    );
+    (
+      fixture.nativeElement.querySelector(
+        'button[aria-controls="mn-table-filters-panel"]',
+      ) as HTMLButtonElement
+    ).click();
     await fixture.whenStable();
 
     await typeFilter('name', 'ada', 'panel');
     await pastDebounce();
     expect(received.at(-1)).toEqual([{ key: 'name', type: 'text', value: 'ada' }]);
 
-    const clear = Array.from(document.querySelectorAll('mn-bottom-sheet button'))
-      .find((b) => b.textContent?.trim() === 'Clear all') as HTMLButtonElement;
-    expect(clear).withContext('a clear-all button while a filter is set').toBeTruthy();
+    const clear = Array.from(document.querySelectorAll('mn-bottom-sheet button')).find(
+      (b) => b.textContent?.trim() === 'Clear all',
+    ) as HTMLButtonElement;
+    expect(clear, 'a clear-all button while a filter is set').toBeTruthy();
     clear.click();
     await fixture.whenStable();
 
     expect(received.at(-1)).toEqual([]);
-    expect(Array.from(document.querySelectorAll('mn-bottom-sheet button'))
-      .some((b) => b.textContent?.trim() === 'Clear all')).toBeFalse();
+    expect(
+      Array.from(document.querySelectorAll('mn-bottom-sheet button')).some(
+        (b) => b.textContent?.trim() === 'Clear all',
+      ),
+    ).toBe(false);
   });
 
   /**
@@ -309,9 +332,7 @@ describe('MnTable column filters', () => {
     for (const input of inputs) {
       const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
       input.dispatchEvent(event);
-      expect(event.defaultPrevented)
-        .withContext(`Enter in ${input.type} input must not submit`)
-        .toBeTrue();
+      expect(event.defaultPrevented, `Enter in ${input.type} input must not submit`).toBe(true);
     }
   });
 

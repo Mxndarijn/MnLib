@@ -31,15 +31,17 @@ describe('BaseModalBuilder (via FormModalBuilder)', () => {
       .template(template)
       .inputs({ key: 'value' })
       .build();
-    expect(config).toEqual(jasmine.objectContaining({
-      title: 'Chained',
-      sizeWidth: ModalSize.XL,
-      closeMode: CloseMode.GUARDED,
-      backdrop: BackdropMode.STATIC,
-      keyboard: KeyboardMode.DISABLED,
-      intent: ModalIntent.DANGER,
-      inputs: { key: 'value' },
-    }));
+    expect(config).toEqual(
+      expect.objectContaining({
+        title: 'Chained',
+        sizeWidth: ModalSize.XL,
+        closeMode: CloseMode.GUARDED,
+        backdrop: BackdropMode.STATIC,
+        keyboard: KeyboardMode.DISABLED,
+        intent: ModalIntent.DANGER,
+        inputs: { key: 'value' },
+      }),
+    );
     expect(config.component).toBe(component);
     expect(config.template).toBe(template);
   });
@@ -48,7 +50,7 @@ describe('BaseModalBuilder (via FormModalBuilder)', () => {
     const builder = ModalBuilder.form().title('Test');
     const first = builder.build();
     const second = builder.build();
-    expect(Object.isFrozen(first)).toBeTrue();
+    expect(Object.isFrozen(first)).toBe(true);
     expect(() => ((first as Record<string, unknown>)['title'] = 'x')).toThrow();
     expect(first).not.toBe(second);
     expect(first).toEqual(second);

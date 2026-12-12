@@ -1,9 +1,9 @@
-import {parseConfigText} from './mn-config.service';
+import { parseConfigText } from './mn-config.service';
 
 describe('parseConfigText', () => {
   it('parses strict JSON without the json5 parser', async () => {
-    await expectAsync(parseConfigText('{"defaults": {"mn-button": {"size": "md"}}}')).toBeResolvedTo({
-      defaults: {'mn-button': {size: 'md'}},
+    await expect(parseConfigText('{"defaults": {"mn-button": {"size": "md"}}}')).resolves.toEqual({
+      defaults: { 'mn-button': { size: 'md' } },
     });
   });
 
@@ -12,10 +12,12 @@ describe('parseConfigText', () => {
       // a comment
       defaults: { 'mn-button': { size: 'lg', }, },
     }`;
-    await expectAsync(parseConfigText(text)).toBeResolvedTo({defaults: {'mn-button': {size: 'lg'}}});
+    await expect(parseConfigText(text)).resolves.toEqual({
+      defaults: { 'mn-button': { size: 'lg' } },
+    });
   });
 
   it('rejects text that is neither JSON nor JSON5', async () => {
-    await expectAsync(parseConfigText('{ defaults: ')).toBeRejected();
+    await expect(parseConfigText('{ defaults: ')).rejects.toThrow();
   });
 });

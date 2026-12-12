@@ -151,7 +151,7 @@ describe('MnProportionBar ariaLabelParams', () => {
 
   it('translates the key with the figures filled in, without a missing-translation warning', async () => {
     lang.setDebug(true);
-    const warn = spyOn(console, 'warn');
+    const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
     fixture.componentInstance.filled.set(5);
     await fixture.whenStable();
 

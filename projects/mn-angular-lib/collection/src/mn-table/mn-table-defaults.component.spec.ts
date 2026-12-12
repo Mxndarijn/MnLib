@@ -2,10 +2,19 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { actionsColumn, ColumnSortType, MnLanguageService, MnTable, TableDataSource } from 'mn-angular-lib';
+import {
+  actionsColumn,
+  ColumnSortType,
+  MnLanguageService,
+  MnTable,
+  TableDataSource,
+} from 'mn-angular-lib';
 
 /** A row with a numeric `id`, which the default `getID` reads. */
-type Row = { id: number; name: string };
+type Row = {
+  id: number;
+  name: string;
+};
 
 const ROWS: Row[] = [
   { id: 1, name: 'Ada' },
@@ -26,7 +35,12 @@ describe('MnTable defaults', () => {
       providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
     }).compileComponents();
     TestBed.inject(MnLanguageService).registerTranslations('en', {
-      people: { name: 'Name', emptyTitle: 'No people yet', emptyBody: 'Invite someone.', invite: 'Invite' },
+      people: {
+        name: 'Name',
+        emptyTitle: 'No people yet',
+        emptyBody: 'Invite someone.',
+        invite: 'Invite',
+      },
       common: { actions: 'Actions', edit: 'Edit' },
     });
     fixture = TestBed.createComponent(MnTable<Row>);
@@ -65,20 +79,37 @@ describe('MnTable defaults', () => {
   });
 
   it('identifies rows by row.id when no getID is given', async () => {
-    await render({ selectionMode: 'multi', selectionLabel: (r) => r.name, initialSelectedIds: ['2'] });
+    await render({
+      selectionMode: 'multi',
+      selectionLabel: (r) => r.name,
+      initialSelectedIds: ['2'],
+    });
     const box = (name: string) =>
-      fixture.nativeElement.querySelector(`tbody input[type="checkbox"][aria-label="${name}"]`) as HTMLInputElement;
-    expect(box('Ada').checked).toBeFalse();
-    expect(box('Grace').checked).toBeTrue();
+      fixture.nativeElement.querySelector(
+        `tbody input[type="checkbox"][aria-label="${name}"]`,
+      ) as HTMLInputElement;
+    expect(box('Ada').checked).toBe(false);
+    expect(box('Grace').checked).toBe(true);
   });
 
   it('builds an actions column headed by common.actions, left-aligned', async () => {
     const edited: Row[] = [];
-    const column = actionsColumn<Row>([{ labelKey: 'common.edit', run: (r) => edited.push(r) }], { width: '6rem' });
-    expect(column).toEqual(jasmine.objectContaining({ key: 'actions', headerKey: 'common.actions', align: 'left', width: '6rem' }));
+    const column = actionsColumn<Row>([{ labelKey: 'common.edit', run: (r) => edited.push(r) }], {
+      width: '6rem',
+    });
+    expect(column).toEqual(
+      expect.objectContaining({
+        key: 'actions',
+        headerKey: 'common.actions',
+        align: 'left',
+        width: '6rem',
+      }),
+    );
     expect(column.sortType ?? ColumnSortType.NONE).toBe(ColumnSortType.NONE);
 
-    await render({ columns: [{ key: 'name', headerKey: 'people.name', cell: (r) => r.name }, column] });
+    await render({
+      columns: [{ key: 'name', headerKey: 'people.name', cell: (r) => r.name }, column],
+    });
     expect(fixture.nativeElement.textContent).toContain('Actions');
   });
 
@@ -100,7 +131,11 @@ describe('MnTable defaults', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('No people yet');
     expect(text).toContain('Invite someone.');
-    const button = Array.from(fixture.nativeElement.querySelectorAll('mn-collection-empty button') as NodeListOf<HTMLButtonElement>);
+    const button = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        'mn-collection-empty button',
+      ) as NodeListOf<HTMLButtonElement>,
+    );
     expect(button.length).toBe(1);
     button[0].click();
     expect(invited).toBe(1);
@@ -115,7 +150,11 @@ describe('MnTable defaults', () => {
   });
 
   it('keeps the empty copy on a miss when noMatch is false', async () => {
-    await render({ rows: signal([]), canSearch: true, empty: { titleKey: 'people.emptyTitle', noMatch: false } });
+    await render({
+      rows: signal([]),
+      canSearch: true,
+      empty: { titleKey: 'people.emptyTitle', noMatch: false },
+    });
     await search('zz');
     expect(fixture.nativeElement.textContent).toContain('No people yet');
   });

@@ -1,5 +1,5 @@
-import {ModalBuilder} from './modal.builder';
-import {FieldKind, ModalKind, WizardFlowMode} from '../mn-modal.types';
+import { ModalBuilder } from './modal.builder';
+import { FieldKind, ModalKind, WizardFlowMode } from '../mn-modal.types';
 
 describe('WizardModalBuilder', () => {
   it('builds a wizard whose steps get index-based ids unless one is given', () => {
@@ -20,18 +20,26 @@ describe('WizardModalBuilder', () => {
     const config = ModalBuilder.wizard()
       .addStep('Form Step', (s) => {
         s.field({ kind: FieldKind.TEXT, key: 'email', label: 'Email' })
-         .field({ kind: FieldKind.NUMBER, key: 'age', label: 'Age', min: 0, max: 120 })
-         .field({ kind: FieldKind.SELECT, key: 'role', label: 'Role', options: [{ label: 'Admin', value: 'admin' }] });
+          .field({ kind: FieldKind.NUMBER, key: 'age', label: 'Age', min: 0, max: 120 })
+          .field({
+            kind: FieldKind.SELECT,
+            key: 'role',
+            label: 'Role',
+            options: [{ label: 'Admin', value: 'admin' }],
+          });
       })
       .build();
-    expect(config.steps[0].fields!.map((f) => f.kind)).toEqual([FieldKind.TEXT, FieldKind.NUMBER, FieldKind.SELECT]);
+    expect(config.steps[0].fields!.map((f) => f.kind)).toEqual([
+      FieldKind.TEXT,
+      FieldKind.NUMBER,
+      FieldKind.SELECT,
+    ]);
   });
 
   it('sets a component body, with inputs only when given', () => {
-    class DummyStepBody {
-    }
+    class DummyStepBody {}
 
-    const inputs = {associationId: 'assoc-1'};
+    const inputs = { associationId: 'assoc-1' };
     const config = ModalBuilder.wizard()
       .addStep('Plain', (s) => s.body(DummyStepBody))
       .addStep('With inputs', (s) => s.body(DummyStepBody, inputs))
@@ -46,7 +54,10 @@ describe('WizardModalBuilder', () => {
     const onStepChange = { handle: async () => {} };
     const onComplete = { handle: async () => {} };
     const beforeComplete = () => null;
-    const config = ModalBuilder.wizard<{ name: string; age: number }>()
+    const config = ModalBuilder.wizard<{
+      name: string;
+      age: number;
+    }>()
       .flow(WizardFlowMode.FREE)
       .onStepChange(onStepChange)
       .onComplete(onComplete)
@@ -75,7 +86,9 @@ describe('WizardModalBuilder', () => {
       .step({ id: 'raw', title: 'Raw Step', body: 'Raw body' })
       .step((s) => s.titleKey('w.built').body('Built body'))
       .build();
-    expect(config.steps[0]).toEqual(jasmine.objectContaining({ id: 'raw', title: 'Raw Step' }));
-    expect(config.steps[1]).toEqual(jasmine.objectContaining({ titleKey: 'w.built', body: 'Built body' }));
+    expect(config.steps[0]).toEqual(expect.objectContaining({ id: 'raw', title: 'Raw Step' }));
+    expect(config.steps[1]).toEqual(
+      expect.objectContaining({ titleKey: 'w.built', body: 'Built body' }),
+    );
   });
 });

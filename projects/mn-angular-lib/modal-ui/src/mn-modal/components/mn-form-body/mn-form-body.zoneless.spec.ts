@@ -1,5 +1,5 @@
-import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {HttpClientTestingModule} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpClientTestingModule } from '@angular/common/http/testing';
 import {
   FieldKind,
   FormFieldConfig,
@@ -20,9 +20,9 @@ import {
  */
 function createMockModalRef(): MnModalRef<unknown> {
   return {
-    close: jasmine.createSpy('close'),
-    dismiss: jasmine.createSpy('dismiss'),
-    afterClosed$: {subscribe: () => {}},
+    close: vi.fn().mockName('close'),
+    dismiss: vi.fn().mockName('dismiss'),
+    afterClosed$: { subscribe: () => {} },
   } as unknown as MnModalRef<unknown>;
 }
 
@@ -59,20 +59,22 @@ describe('MnFormBodyComponent async state', () => {
 
     setup({
       fields: [
-        {kind: FieldKind.CHECKBOX, key: 'a', label: 'A'},
-        {kind: FieldKind.CHECKBOX, key: 'b', label: 'B'},
+        { kind: FieldKind.CHECKBOX, key: 'a', label: 'A' },
+        { kind: FieldKind.CHECKBOX, key: 'b', label: 'B' },
       ] as FormFieldConfig<Record<string, unknown>>[],
-      initialValue: {a: true, b: true},
+      initialValue: { a: true, b: true },
       submitMode: SubmitMode.ONCE,
-      onComplete: {handle: () => submitted},
+      onComplete: { handle: () => submitted },
     });
     await fixture.whenStable();
 
-    (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    (fixture.nativeElement.querySelector('form') as HTMLFormElement).dispatchEvent(
+      new Event('submit'),
+    );
     await fixture.whenStable();
 
     // SubmitMode.ONCE locks the button for the duration of the request.
-    expect(submitButton().disabled).toBeTrue();
+    expect(submitButton().disabled).toBe(true);
 
     // The failure is reported in a promise continuation. Nothing about that write is
     // visible to a zoneless app unless the component says so.
@@ -80,14 +82,25 @@ describe('MnFormBodyComponent async state', () => {
     await submitted.catch(() => undefined);
     await fixture.whenStable();
 
-    expect(submitButton().disabled)
-      .withContext('a failed submit must leave the button usable so the action can be retried')
-      .toBeFalse();
+    expect(
+      submitButton().disabled,
+      'a failed submit must leave the button usable so the action can be retried',
+    ).toBe(false);
   });
 
   it('stops rendering the loading state once an async dataSource resolves', async () => {
-    let resolveOptions!: (options: {label: string; value: string}[]) => void;
-    const loaded = new Promise<{label: string; value: string}[]>((resolve) => (resolveOptions = resolve));
+    let resolveOptions!: (
+      options: {
+        label: string;
+        value: string;
+      }[],
+    ) => void;
+    const loaded = new Promise<
+      {
+        label: string;
+        value: string;
+      }[]
+    >((resolve) => (resolveOptions = resolve));
 
     setup({
       fields: [
@@ -96,7 +109,7 @@ describe('MnFormBodyComponent async state', () => {
           key: 'tags',
           label: 'Tags',
           options: [],
-          dataSource: {load: () => loaded},
+          dataSource: { load: () => loaded },
         },
       ] as FormFieldConfig<Record<string, unknown>>[],
     });
@@ -104,12 +117,13 @@ describe('MnFormBodyComponent async state', () => {
 
     expect(fixture.nativeElement.querySelector('mn-lib-multi-select')).toBeNull();
 
-    resolveOptions([{label: 'Red', value: 'red'}]);
+    resolveOptions([{ label: 'Red', value: 'red' }]);
     await loaded;
     await fixture.whenStable();
 
-    expect(fixture.nativeElement.querySelector('mn-lib-multi-select'))
-      .withContext('the field must swap the spinner for the real control once options arrive')
-      .not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('mn-lib-multi-select'),
+      'the field must swap the spinner for the real control once options arrive',
+    ).not.toBeNull();
   });
 });

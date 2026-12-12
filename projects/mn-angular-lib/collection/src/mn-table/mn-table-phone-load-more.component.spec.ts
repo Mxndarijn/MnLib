@@ -5,7 +5,10 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ColumnSortType, MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** A member row. */
-type Member = { id: string; name: string };
+type Member = {
+  id: string;
+  name: string;
+};
 
 /**
  * Builds members.
@@ -52,24 +55,36 @@ describe('MnTable phone "Load more" (below 640px)', () => {
 
   /** @returns The composed rows that hold data (skeleton rows are aria-hidden). */
   function rows(): HTMLLIElement[] {
-    return (Array.from(fixture.nativeElement.querySelectorAll('[role="region"] ul > li')) as HTMLLIElement[])
-      .filter((li) => li.getAttribute('aria-hidden') !== 'true');
+    return (
+      Array.from(
+        fixture.nativeElement.querySelectorAll('[role="region"] ul > li'),
+      ) as HTMLLIElement[]
+    ).filter((li) => li.getAttribute('aria-hidden') !== 'true');
   }
 
   /** @returns The skeleton rows. */
   function skeletons(): HTMLLIElement[] {
-    return Array.from(fixture.nativeElement.querySelectorAll('[role="region"] ul > li[aria-hidden="true"]'));
+    return Array.from(
+      fixture.nativeElement.querySelectorAll('[role="region"] ul > li[aria-hidden="true"]'),
+    );
   }
 
   /** @returns The "Load more" button, or null. */
   function loadMore(): HTMLButtonElement | null {
-    return (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[])
-      .find((b) => b.textContent?.trim() === 'Load more') ?? null;
+    return (
+      (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[]).find(
+        (b) => b.textContent?.trim() === 'Load more',
+      ) ?? null
+    );
   }
 
   /** @returns The "10 of 25" line's text, or null. */
   function countText(): string | null {
-    return fixture.nativeElement.querySelector('span[aria-live="polite"].text-xs')?.textContent?.trim() ?? null;
+    return (
+      fixture.nativeElement
+        .querySelector('span[aria-live="polite"].text-xs')
+        ?.textContent?.trim() ?? null
+    );
   }
 
   /** @returns Whether the numbered pager is on screen. */
@@ -86,7 +101,9 @@ describe('MnTable phone "Load more" (below 640px)', () => {
     return {
       rows: signal<Member[]>(members(count)),
       getID: (m) => m.id,
-      columns: [{ key: 'name', header: 'Name', cell: (m) => m.name, sortType: ColumnSortType.ALPHABETICAL }],
+      columns: [
+        { key: 'name', header: 'Name', cell: (m) => m.name, sortType: ColumnSortType.ALPHABETICAL },
+      ],
       emptyMessage: 'None',
       canSearch: false,
       paginationMode: 'client-side-pagination',
@@ -101,7 +118,11 @@ describe('MnTable phone "Load more" (below 640px)', () => {
    * @param extra Further settings.
    * @returns The data source.
    */
-  function serverSource(total: number, sizes: number[] | null, extra: Partial<TableDataSource<Member>> = {}): TableDataSource<Member> {
+  function serverSource(
+    total: number,
+    sizes: number[] | null,
+    extra: Partial<TableDataSource<Member>> = {},
+  ): TableDataSource<Member> {
     return {
       rows: signal<Member[]>(members(Math.min(10, total))),
       state: signal(MnCollectionState.RETRIEVED),
@@ -133,7 +154,7 @@ describe('MnTable phone "Load more" (below 640px)', () => {
     expect(rows().length).toBe(10);
     expect(loadMore()).not.toBeNull();
     expect(countText()).toBe('10 of 25');
-    expect(hasPager()).toBeFalse();
+    expect(hasPager()).toBe(false);
   });
 
   it('grows a client-side list by a page per tap, and stops at the end', async () => {
@@ -147,7 +168,7 @@ describe('MnTable phone "Load more" (below 640px)', () => {
     await fixture.whenStable();
     expect(rows().length).toBe(25);
     expect(loadMore()).toBeNull();
-    expect(hasPager()).toBeFalse();
+    expect(hasPager()).toBe(false);
   });
 
   it('keeps a grown list through a resize that stays below 640px', async () => {
@@ -173,13 +194,13 @@ describe('MnTable phone "Load more" (below 640px)', () => {
     await fixture.whenStable();
     expect(skeletons().length).toBe(0);
     expect(rows().length).toBe(10);
-    expect(loadMore()!.disabled).toBeTrue();
+    expect(loadMore()!.disabled).toBe(true);
 
     (source.state as WritableSignal<MnCollectionState>).set(MnCollectionState.RETRIEVED);
     (source.rows as WritableSignal<Member[]>).set(members(20));
     await fixture.whenStable();
     expect(rows().length).toBe(20);
-    expect(loadMore()!.disabled).toBeFalse();
+    expect(loadMore()!.disabled).toBe(false);
     expect(countText()).toBe('20 of 30');
   });
 
@@ -197,7 +218,7 @@ describe('MnTable phone "Load more" (below 640px)', () => {
   it('keeps the pager for a server source that cannot change its page size', async () => {
     await render(serverSource(30, null));
     expect(loadMore()).toBeNull();
-    expect(hasPager()).toBeTrue();
+    expect(hasPager()).toBe(true);
   });
 
   it('hands back to the pager once the page reaches maxPageSize', async () => {
@@ -209,6 +230,6 @@ describe('MnTable phone "Load more" (below 640px)', () => {
     await fixture.whenStable();
     expect(sizes).toEqual([20]);
     expect(loadMore()).toBeNull();
-    expect(hasPager()).toBeTrue();
+    expect(hasPager()).toBe(true);
   });
 });

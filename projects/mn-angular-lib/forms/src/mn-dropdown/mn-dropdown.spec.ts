@@ -25,7 +25,10 @@ const languageStub: Partial<MnLanguageService> = {
  * @param host - The host component.
  * @param language - The language service stand-in.
  */
-async function configure(host: unknown, language: Partial<MnLanguageService> = languageStub): Promise<void> {
+async function configure(
+  host: unknown,
+  language: Partial<MnLanguageService> = languageStub,
+): Promise<void> {
   await TestBed.configureTestingModule({
     imports: [host as never],
     providers: [
@@ -47,11 +50,11 @@ async function configure(host: unknown, language: Partial<MnLanguageService> = l
 })
 class HostComponent {
   /** Runs when Edit is chosen. */
-  readonly edit = jasmine.createSpy('edit');
+  readonly edit = vi.fn().mockName('edit');
   /** Runs when Delete is chosen. */
-  readonly remove = jasmine.createSpy('remove');
+  readonly remove = vi.fn().mockName('remove');
   /** Runs when the disabled action is (wrongly) chosen. */
-  readonly disabledRun = jasmine.createSpy('disabled');
+  readonly disabledRun = vi.fn().mockName('disabled');
   /** The dropdown's datasource. */
   readonly props = signal<MnDropdownProps>({
     id: 'test-dd',
@@ -66,7 +69,7 @@ class HostComponent {
 
 /** Stubs `matchMedia` so the layout under test is independent of the runner's window width. */
 function stubViewport(narrow: boolean): void {
-  spyOn(window, 'matchMedia').and.returnValue({
+  vi.spyOn(window, 'matchMedia').mockReturnValue({
     matches: narrow,
     media: '',
     onchange: null,
@@ -110,7 +113,11 @@ async function clickOpen(fixture: ComponentFixture<unknown>): Promise<void> {
  * @param id - The dropdown's id.
  * @param text - The query.
  */
-async function typeSearch(fixture: ComponentFixture<unknown>, id: string, text: string): Promise<void> {
+async function typeSearch(
+  fixture: ComponentFixture<unknown>,
+  id: string,
+  text: string,
+): Promise<void> {
   const input = document.getElementById(`${id}-search`) as HTMLInputElement;
   input.value = text;
   input.dispatchEvent(new Event('input'));
@@ -185,14 +192,14 @@ describe('MnDropdown (anchored popover)', () => {
 
   it('renders no menu while closed', () => {
     expect(menu()).toBeNull();
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
   });
 
   it('portals the popover to document.body (not the transformed ancestor) when opened', async () => {
     await open();
 
     const el = menu();
-    expect(el).withContext('menu should render when open').not.toBeNull();
+    expect(el, 'menu should render when open').not.toBeNull();
     expect(el!.parentElement).toBe(document.body);
     expect(el!.closest('.transformed-ancestor')).toBeNull();
     expect(triggerOf(fixture).getAttribute('aria-controls')).toBe('test-dd-menu');
@@ -202,12 +209,12 @@ describe('MnDropdown (anchored popover)', () => {
     await open();
 
     const el = menu()!;
-    expect(el.classList.contains('fixed')).toBeTrue();
+    expect(el.classList.contains('fixed')).toBe(true);
     // Anchored on whichever side of the trigger has room: `top` below it, `bottom` above it.
     // The test viewport is short, so either can win; exactly one of them is a pixel value.
     const anchoredBelow = /px$/.test(el.style.top);
     const anchoredAbove = /px$/.test(el.style.bottom);
-    expect(anchoredBelow !== anchoredAbove).toBeTrue();
+    expect(anchoredBelow !== anchoredAbove).toBe(true);
     expect(el.style.left).toMatch(/px$/);
   });
 
@@ -227,7 +234,7 @@ describe('MnDropdown (anchored popover)', () => {
     });
     await open();
 
-    expect(items().length).withContext('separators are not menuitems').toBe(2);
+    expect(items().length, 'separators are not menuitems').toBe(2);
     expect(separators().length).toBe(1);
     // The divider sits between the two commands, in declared order.
     const rendered = Array.from(
@@ -237,8 +244,11 @@ describe('MnDropdown (anchored popover)', () => {
   });
 
   it('skips a leading separator when Enter in the search box runs the first visible action', async () => {
-    const first = jasmine.createSpy('first');
-    await setProps({ searchable: true, actions: [{ separator: true }, { label: 'First', run: first }] });
+    const first = vi.fn().mockName('first');
+    await setProps({
+      searchable: true,
+      actions: [{ separator: true }, { label: 'First', run: first }],
+    });
     await open();
 
     document
@@ -273,7 +283,7 @@ describe('MnDropdown (anchored popover)', () => {
     await fixture.whenStable();
 
     expect(host.edit).toHaveBeenCalledTimes(1);
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(menu()).toBeNull();
   });
 
@@ -281,27 +291,27 @@ describe('MnDropdown (anchored popover)', () => {
     await open();
 
     const disabled = items()[2];
-    expect(disabled.disabled).toBeTrue();
+    expect(disabled.disabled).toBe(true);
     disabled.click();
     await fixture.whenStable();
 
     expect(host.disabledRun).not.toHaveBeenCalled();
-    expect(isOpen(fixture)).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
   });
 
   it('marks the danger action with the error colour class', async () => {
     await open();
-    expect(items()[1].classList.contains('text-error')).toBeTrue();
+    expect(items()[1].classList.contains('text-error')).toBe(true);
   });
 
   it('closes on an outside document click', async () => {
     await open();
-    expect(isOpen(fixture)).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
 
     document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(menu()).toBeNull();
   });
 
@@ -311,7 +321,7 @@ describe('MnDropdown (anchored popover)', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(menu()).toBeNull();
   });
 
@@ -321,7 +331,7 @@ describe('MnDropdown (anchored popover)', () => {
     window.dispatchEvent(new Event('scroll'));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(menu()).toBeNull();
   });
 
@@ -345,7 +355,7 @@ describe('MnDropdown (anchored popover)', () => {
     await setProps({ actions: [] });
     await open();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(menu()).toBeNull();
   });
 
@@ -365,7 +375,7 @@ describe('MnDropdown (anchored popover)', () => {
 
     it('takes the items out of the Tab order', async () => {
       await open();
-      expect(items().every((item) => item.getAttribute('tabindex') === '-1')).toBeTrue();
+      expect(items().every((item) => item.getAttribute('tabindex') === '-1')).toBe(true);
     });
 
     it('focuses the first command when the menu opens', async () => {
@@ -375,8 +385,8 @@ describe('MnDropdown (anchored popover)', () => {
 
     it('opens on the first command with ArrowDown on the trigger', async () => {
       const event = await press(trigger(), 'ArrowDown');
-      expect(event.defaultPrevented).toBeTrue();
-      expect(isOpen(fixture)).toBeTrue();
+      expect(event.defaultPrevented).toBe(true);
+      expect(isOpen(fixture)).toBe(true);
       expect(document.activeElement).toBe(items()[0]);
     });
 
@@ -400,7 +410,7 @@ describe('MnDropdown (anchored popover)', () => {
       await press(items()[0], 'ArrowDown');
       expect(document.activeElement).toBe(items()[1]);
       await press(items()[1], 'ArrowDown');
-      expect(document.activeElement).withContext('wraps past the disabled item').toBe(items()[0]);
+      expect(document.activeElement, 'wraps past the disabled item').toBe(items()[0]);
       await press(items()[0], 'ArrowUp');
       expect(document.activeElement).toBe(items()[1]);
     });
@@ -416,8 +426,8 @@ describe('MnDropdown (anchored popover)', () => {
     it('closes on Tab with focus on the trigger, leaving the Tab itself to the browser', async () => {
       await open();
       const event = await press(items()[0], 'Tab');
-      expect(event.defaultPrevented).withContext('the browser moves on from the trigger').toBeFalse();
-      expect(isOpen(fixture)).toBeFalse();
+      expect(event.defaultPrevented, 'the browser moves on from the trigger').toBe(false);
+      expect(isOpen(fixture)).toBe(false);
       expect(document.activeElement).toBe(trigger());
     });
 
@@ -434,7 +444,7 @@ describe('MnDropdown (anchored popover)', () => {
       trigger().click();
       await fixture.whenStable();
 
-      expect(isOpen(fixture)).toBeTrue();
+      expect(isOpen(fixture)).toBe(true);
       expect(document.activeElement).toBe(items()[0]);
     });
 
@@ -478,7 +488,10 @@ describe('MnDropdown (mobile sheet)', () => {
     stubViewport(true);
     fixture = TestBed.createComponent(HostComponent);
     // The default host pins mobileSheet:false; opt back into the sheet for this suite.
-    fixture.componentInstance.props.set({ ...fixture.componentInstance.props(), mobileSheet: true });
+    fixture.componentInstance.props.set({
+      ...fixture.componentInstance.props(),
+      mobileSheet: true,
+    });
     await fixture.whenStable();
     await clickOpen(fixture);
   });
@@ -495,7 +508,7 @@ describe('MnDropdown (mobile sheet)', () => {
 
   it('portals the sheet host to document.body so its fixed chrome anchors to the viewport', () => {
     expect(sheetHost()!.parentElement).toBe(document.body);
-    expect(sheetHost()!.contains(menu())).toBeTrue();
+    expect(sheetHost()!.contains(menu())).toBe(true);
   });
 
   it('stays open on scroll/resize, which the soft keyboard triggers', async () => {
@@ -503,7 +516,7 @@ describe('MnDropdown (mobile sheet)', () => {
     window.dispatchEvent(new Event('scroll'));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
     expect(menu()).not.toBeNull();
   });
 
@@ -717,11 +730,11 @@ describe('MnDropdown (searchable)', () => {
   })
   class SearchHostComponent {
     /** Runs when the disabled Copy is (wrongly) chosen. */
-    readonly copy = jasmine.createSpy('copy');
+    readonly copy = vi.fn().mockName('copy');
     /** Runs when Copy link is chosen. */
-    readonly copyLink = jasmine.createSpy('copyLink');
+    readonly copyLink = vi.fn().mockName('copyLink');
     /** Runs when Edit is chosen. */
-    readonly edit = jasmine.createSpy('edit');
+    readonly edit = vi.fn().mockName('edit');
     /** The searchable datasource. */
     readonly props: MnDropdownProps = {
       id: 'search-dd',
@@ -801,8 +814,8 @@ describe('MnDropdown (searchable)', () => {
 
     expect(items().length).toBe(0);
     const empty = menu()!.querySelector('.justify-center');
-    expect(empty).withContext('empty state is centered').not.toBeNull();
-    expect(empty!.querySelector('svg')).withContext('empty state shows an icon').not.toBeNull();
+    expect(empty, 'empty state is centered').not.toBeNull();
+    expect(empty!.querySelector('svg'), 'empty state shows an icon').not.toBeNull();
     expect(empty!.textContent).toContain('No results');
   });
 
@@ -813,19 +826,19 @@ describe('MnDropdown (searchable)', () => {
 
     expect(host.copy).not.toHaveBeenCalled();
     expect(host.copyLink).toHaveBeenCalledTimes(1);
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
   });
 
   it('Enter is a no-op when only a disabled action matches', async () => {
     // Its unique keyword isolates the disabled "Copy" as the sole match.
     await search('archived');
     expect(items().map((item) => item.textContent?.trim())).toEqual(['Copy']);
-    expect(items()[0].disabled).withContext('only match is disabled').toBeTrue();
+    expect(items()[0].disabled, 'only match is disabled').toBe(true);
 
     await enter();
 
     expect(host.copy).not.toHaveBeenCalled();
-    expect(isOpen(fixture)).withContext('menu stays open when no enabled action matches').toBeTrue();
+    expect(isOpen(fixture), 'menu stays open when no enabled action matches').toBe(true);
   });
 
   it('locks the popover height so filtering does not resize it', async () => {
@@ -833,14 +846,14 @@ describe('MnDropdown (searchable)', () => {
     await frame();
     await fixture.whenStable();
     const locked = menu()!.style.height;
-    expect(parseFloat(locked)).withContext('a floor height is captured on open').toBeGreaterThan(0);
+    expect(parseFloat(locked), 'a floor height is captured on open').toBeGreaterThan(0);
 
     await search('link'); // narrows to a single visible item
     await frame();
     await fixture.whenStable();
 
     expect(items().length).toBe(1);
-    expect(menu()!.style.height).withContext('locked height survives filtering').toBe(locked);
+    expect(menu()!.style.height, 'locked height survives filtering').toBe(locked);
   });
 
   it('clears the query on close, so a reopen shows the full list', async () => {
@@ -864,9 +877,10 @@ describe('MnDropdown (searchable)', () => {
   });
 
   it('leaves focus to the search box on open, and ArrowDown moves into the results', async () => {
-    expect(items().includes(document.activeElement as HTMLButtonElement))
-      .withContext('no command steals focus from the search box')
-      .toBeFalse();
+    expect(
+      items().includes(document.activeElement as HTMLButtonElement),
+      'no command steals focus from the search box',
+    ).toBe(false);
 
     searchInput()!.focus();
     searchInput()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
@@ -878,7 +892,7 @@ describe('MnDropdown (searchable)', () => {
     searchInput()!.focus();
     const event = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
     searchInput()!.dispatchEvent(event);
-    expect(event.defaultPrevented).toBeFalse();
+    expect(event.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(searchInput());
   });
 });
@@ -926,7 +940,7 @@ describe('MnDropdown (active item)', () => {
     expect(rows.map((r) => r.getAttribute('aria-current'))).toEqual([null, 'true', null]);
     // The check svg renders inside the active row only.
     expect(rows[0].querySelector('svg')).toBeNull();
-    expect(rows[1].querySelector('svg')).withContext('active row shows a check').not.toBeNull();
+    expect(rows[1].querySelector('svg'), 'active row shows a check').not.toBeNull();
     expect(rows[2].querySelector('svg')).toBeNull();
   });
 
@@ -934,11 +948,11 @@ describe('MnDropdown (active item)', () => {
     await clickOpen(fixture);
     // The active highlight must not reuse the hover/focus background, or the active row
     // and a hovered row would be indistinguishable.
-    expect(items()[1].classList.contains('bg-primary/10')).toBeTrue();
+    expect(items()[1].classList.contains('bg-primary/10')).toBe(true);
   });
 
   it('still fires and closes on choosing the active item — it is not a toggle', async () => {
-    const run = jasmine.createSpy('run');
+    const run = vi.fn().mockName('run');
     fixture.componentInstance.props.set({
       ...fixture.componentInstance.props(),
       actions: [{ label: 'English', active: true, run }],
@@ -950,7 +964,7 @@ describe('MnDropdown (active item)', () => {
     await fixture.whenStable();
 
     expect(run).toHaveBeenCalledTimes(1);
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
   });
 });
 
@@ -960,7 +974,11 @@ describe('MnDropdown (placement)', () => {
     standalone: true,
     imports: [MnDropdown],
     template: `
-      <div style="position: fixed; top: 80px" [style.left.px]="side() === 'left' ? 4 : null" [style.right.px]="side() === 'right' ? 24 : null">
+      <div
+        style="position: fixed; top: 80px"
+        [style.left.px]="side() === 'left' ? 4 : null"
+        [style.right.px]="side() === 'right' ? 24 : null"
+      >
         <mn-lib-dropdown [datasource]="props"></mn-lib-dropdown>
       </div>
     `,
@@ -986,7 +1004,10 @@ describe('MnDropdown (placement)', () => {
    *   `-translate-x-full` that pulls a leftward menu back by its width has no effect here: the
    *   placement is asserted on the `left` and class the component sets, not on the menu's rect.
    */
-  async function openAt(side: 'left' | 'right'): Promise<{ menu: HTMLElement; trigger: DOMRect }> {
+  async function openAt(side: 'left' | 'right'): Promise<{
+    menu: HTMLElement;
+    trigger: DOMRect;
+  }> {
     fixture.componentInstance.side.set(side);
     await fixture.whenStable();
     await clickOpen(fixture);
@@ -1014,13 +1035,13 @@ describe('MnDropdown (placement)', () => {
     // The trigger sits 4 px from the edge: the menu starts at its left edge, kept 8 px in.
     expect(trigger.left).toBeLessThan(8);
     expect(menu.style.left).toBe('8px');
-    expect(menu.classList.contains('-translate-x-full')).toBeFalse();
+    expect(menu.classList.contains('-translate-x-full')).toBe(false);
   });
 
   it('opens leftwards from the right edge of the trigger when there is room', async () => {
     const { menu, trigger } = await openAt('right');
     expect(menu.style.left).toBe(`${trigger.right}px`);
-    expect(menu.classList.contains('-translate-x-full')).toBeTrue();
+    expect(menu.classList.contains('-translate-x-full')).toBe(true);
   });
 });
 
@@ -1028,33 +1049,42 @@ describe('MnDropdown (placement)', () => {
 const DISMISS_TYPES = ['click', 'keydown', 'scroll', 'resize'];
 
 /** One dismissal-type `addEventListener`/`removeEventListener` call on `document` or `window`. */
-type GlobalListenerCall = { target: 'document' | 'window'; type: string; listener: unknown };
+type GlobalListenerCall = {
+  target: 'document' | 'window';
+  type: string;
+  listener: unknown;
+};
 
 /**
  * Records every dismissal-type listener added to or removed from `document` and `window` from now
  * on, still installing and removing them for real.
  * @returns The calls seen so far, live.
  */
-function trackGlobalListeners(): { added: GlobalListenerCall[]; removed: GlobalListenerCall[] } {
+function trackGlobalListeners(): {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+} {
   const added: GlobalListenerCall[] = [];
   const removed: GlobalListenerCall[] = [];
   const targets: ['document' | 'window', EventTarget][] = [
     ['document', document],
     ['window', window],
   ];
+  // The real methods come from the prototype, never from `target`: if a spy from an earlier test
+  // were still installed there, binding `target.addEventListener` would bind that spy, and this
+  // implementation would call itself until the stack overflows.
+  const { addEventListener: add, removeEventListener: remove } = EventTarget.prototype;
   for (const [name, target] of targets) {
-    const add = target.addEventListener.bind(target);
-    const remove = target.removeEventListener.bind(target);
-    spyOn(target, 'addEventListener').and.callFake(
+    vi.spyOn(target, 'addEventListener').mockImplementation(
       (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
         if (DISMISS_TYPES.includes(type)) added.push({ target: name, type, listener });
-        add(type, listener, options as AddEventListenerOptions);
+        add.call(target, type, listener, options as AddEventListenerOptions);
       },
     );
-    spyOn(target, 'removeEventListener').and.callFake(
+    vi.spyOn(target, 'removeEventListener').mockImplementation(
       (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
         if (DISMISS_TYPES.includes(type)) removed.push({ target: name, type, listener });
-        remove(type, listener, options as EventListenerOptions);
+        remove.call(target, type, listener, options as EventListenerOptions);
       },
     );
   }
@@ -1066,9 +1096,14 @@ function trackGlobalListeners(): { added: GlobalListenerCall[]; removed: GlobalL
  * @param calls - The tracked calls.
  * @returns True when nothing is left installed.
  */
-function allRemoved(calls: { added: GlobalListenerCall[]; removed: GlobalListenerCall[] }): boolean {
+function allRemoved(calls: {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+}): boolean {
   return calls.added.every((a) =>
-    calls.removed.some((r) => r.target === a.target && r.type === a.type && r.listener === a.listener),
+    calls.removed.some(
+      (r) => r.target === a.target && r.type === a.type && r.listener === a.listener,
+    ),
   );
 }
 
@@ -1079,7 +1114,10 @@ function allRemoved(calls: { added: GlobalListenerCall[]; removed: GlobalListene
  */
 describe('MnDropdown (open-only global listeners)', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let calls: { added: GlobalListenerCall[]; removed: GlobalListenerCall[] };
+  let calls: {
+    added: GlobalListenerCall[];
+    removed: GlobalListenerCall[];
+  };
 
   beforeEach(async () => {
     await configure(HostComponent);
@@ -1114,7 +1152,7 @@ describe('MnDropdown (open-only global listeners)', () => {
     document.body.click();
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
   });
 
   it('removes every listener on close, so a later Escape reaches nothing', async () => {
@@ -1123,7 +1161,7 @@ describe('MnDropdown (open-only global listeners)', () => {
     await fixture.whenStable();
 
     expect(calls.added.length).toBeGreaterThan(0);
-    expect(allRemoved(calls)).toBeTrue();
+    expect(allRemoved(calls)).toBe(true);
   });
 
   it('removes every listener when destroyed while open', async () => {
@@ -1131,6 +1169,6 @@ describe('MnDropdown (open-only global listeners)', () => {
 
     fixture.destroy();
 
-    expect(allRemoved(calls)).toBeTrue();
+    expect(allRemoved(calls)).toBe(true);
   });
 });

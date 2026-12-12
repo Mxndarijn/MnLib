@@ -20,13 +20,23 @@ describe('ConfirmationModalBuilder', () => {
       .message('Delete?')
       .tone(ConfirmationTone.DANGER)
       .confirmAction({ label: 'Yes', style: ActionStyle.PRIMARY, handler })
-      .cancelAction({ label: 'No', style: ActionStyle.SECONDARY, reason: ModalCloseReason.CANCELLED })
+      .cancelAction({
+        label: 'No',
+        style: ActionStyle.SECONDARY,
+        reason: ModalCloseReason.CANCELLED,
+      })
       .build();
     expect(config.message).toBe('Delete?');
     expect(config.tone).toBe(ConfirmationTone.DANGER);
-    expect(config.confirm).toEqual(jasmine.objectContaining({ label: 'Yes', style: ActionStyle.PRIMARY }));
+    expect(config.confirm).toEqual(
+      expect.objectContaining({ label: 'Yes', style: ActionStyle.PRIMARY }),
+    );
     expect(config.confirm!.handler).toBe(handler);
-    expect(config.cancel).toEqual({ label: 'No', style: ActionStyle.SECONDARY, reason: ModalCloseReason.CANCELLED });
+    expect(config.cancel).toEqual({
+      label: 'No',
+      style: ActionStyle.SECONDARY,
+      reason: ModalCloseReason.CANCELLED,
+    });
   });
 
   it('accepts form fields and rows next to the message (hybrid confirmation)', () => {

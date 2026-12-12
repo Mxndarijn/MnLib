@@ -103,11 +103,16 @@ describe('MnTable row actions', () => {
 
     // Both rows render three buttons, so Delete is third on each.
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([
-      'Share', 'People', 'Delete', 'Share', 'People', 'Delete',
+      'Share',
+      'People',
+      'Delete',
+      'Share',
+      'People',
+      'Delete',
     ]);
     const placeholder = buttons[4];
     expect(placeholder.classList).toContain('invisible');
-    expect(placeholder.hasAttribute('inert')).toBeTrue();
+    expect(placeholder.hasAttribute('inert')).toBe(true);
     expect(placeholder.getAttribute('aria-hidden')).toBe('true');
     expect(buttons[1].classList).not.toContain('invisible');
   });
@@ -214,7 +219,7 @@ describe('MnTable row actions', () => {
     ]);
 
     expect(buttons.length).toBe(2);
-    expect(buttons[0].disabled).toBeTrue();
-    expect(buttons[1].disabled).toBeFalse();
+    expect(buttons[0].disabled).toBe(true);
+    expect(buttons[1].disabled).toBe(false);
   });
 });

@@ -6,7 +6,10 @@ import { GridDataSource } from './mn-grid.types';
 import { MnCollectionState } from '../mn-collection';
 
 /** One row of test data. */
-type Row = { id: string; name: string };
+type Row = {
+  id: string;
+  name: string;
+};
 
 /**
  * Host that supplies the grid with a card template plus the three toolbar
@@ -28,10 +31,14 @@ type Row = { id: string; name: string };
   `,
 })
 class HostComponent {
-  @ViewChild('card', { static: true }) card!: TemplateRef<unknown>;
-  @ViewChild('left', { static: true }) left!: TemplateRef<unknown>;
-  @ViewChild('right', { static: true }) right!: TemplateRef<unknown>;
-  @ViewChild('legacy', { static: true }) legacy!: TemplateRef<unknown>;
+  @ViewChild('card', { static: true })
+  card!: TemplateRef<unknown>;
+  @ViewChild('left', { static: true })
+  left!: TemplateRef<unknown>;
+  @ViewChild('right', { static: true })
+  right!: TemplateRef<unknown>;
+  @ViewChild('legacy', { static: true })
+  legacy!: TemplateRef<unknown>;
 
   readonly dataSource = signal<GridDataSource<Row> | undefined>(undefined);
 }
@@ -111,10 +118,12 @@ describe('MnGrid', () => {
   });
 
   it('prefers toolbarRightTemplate over the deprecated toolbarTemplate', async () => {
-    host.dataSource.set(makeDataSource({
-      toolbarRightTemplate: host.right,
-      toolbarTemplate: host.legacy,
-    }));
+    host.dataSource.set(
+      makeDataSource({
+        toolbarRightTemplate: host.right,
+        toolbarTemplate: host.legacy,
+      }),
+    );
     await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
@@ -123,10 +132,12 @@ describe('MnGrid', () => {
   });
 
   it('renders both slots at once', async () => {
-    host.dataSource.set(makeDataSource({
-      toolbarLeftTemplate: host.left,
-      toolbarRightTemplate: host.right,
-    }));
+    host.dataSource.set(
+      makeDataSource({
+        toolbarLeftTemplate: host.left,
+        toolbarRightTemplate: host.right,
+      }),
+    );
     await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
@@ -172,7 +183,11 @@ describe('MnGrid', () => {
     });
 
     it('drives the auto-fit layout from an inline style and drops the column utilities', async () => {
-      const grid = await renderGrid({ cols: { base: 1, md: 2 }, minCardWidth: '16rem', gap: '2rem' });
+      const grid = await renderGrid({
+        cols: { base: 1, md: 2 },
+        minCardWidth: '16rem',
+        gap: '2rem',
+      });
 
       expect(grid.style.gridTemplateColumns).toBe('repeat(auto-fit, minmax(16rem, 1fr))');
       expect(grid.style.gap).toBe('2rem');
@@ -181,10 +196,12 @@ describe('MnGrid', () => {
     });
 
     it('applies the same layout to the loading skeleton', async () => {
-      host.dataSource.set(makeDataSource({
-        state: signal(MnCollectionState.LOADING),
-        layout: { cols: { base: 2 }, gap: '0.5rem' },
-      }));
+      host.dataSource.set(
+        makeDataSource({
+          state: signal(MnCollectionState.LOADING),
+          layout: { cols: { base: 2 }, gap: '0.5rem' },
+        }),
+      );
       await fixture.whenStable();
 
       const skeleton = fixture.nativeElement.querySelector('[aria-label="Loading"]') as HTMLElement;
@@ -244,7 +261,7 @@ describe('MnGrid (keyboard activation)', () => {
     const space = press(items()[0], ' ');
 
     expect(clicked.map((row) => row.name)).toEqual(['Alpha', 'Alpha']);
-    expect(space.defaultPrevented).toBeTrue();
+    expect(space.defaultPrevented).toBe(true);
   });
 
   it('shows the primary focus ring on a clickable item, the same ring a lifting card shows', async () => {
@@ -258,7 +275,7 @@ describe('MnGrid (keyboard activation)', () => {
     const event = press(inner, ' ');
 
     expect(clicked).toEqual([]);
-    expect(event.defaultPrevented).toBeFalse();
+    expect(event.defaultPrevented).toBe(false);
   });
 
   /**

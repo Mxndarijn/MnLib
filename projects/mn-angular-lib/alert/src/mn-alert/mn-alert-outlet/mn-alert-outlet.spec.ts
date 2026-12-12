@@ -15,7 +15,6 @@ import { MnAlertStore } from '../mn-alert.store';
         <button class="dismiss" (click)="dismiss()">x</button>
       </div>
     </ng-template>
-
     <mn-alert-outlet [template]="tpl"></mn-alert-outlet>
   `,
 })
@@ -69,18 +68,18 @@ describe('MnAlertOutletComponent', () => {
     store.show({ title: 'B', kind: 'success' });
     await fixture.whenStable();
 
-    jasmine.clock().install();
+    vi.useFakeTimers();
     try {
       (fixture.nativeElement.querySelector('.dismiss') as HTMLButtonElement).click();
       fixture.detectChanges();
       // The card animates out before its node is dropped.
       expect(titles()).toEqual(['A', 'B']);
 
-      jasmine.clock().tick(EXIT_MS);
+      vi.advanceTimersByTime(EXIT_MS);
       fixture.detectChanges();
       expect(titles()).toEqual(['B']);
     } finally {
-      jasmine.clock().uninstall();
+      vi.useRealTimers();
     }
   });
 });
@@ -200,30 +199,30 @@ describe('MnAlertOutletComponent default card', () => {
 
   describe('auto-dismiss pause', () => {
     beforeEach(() => {
-      jasmine.clock().install();
-      jasmine.clock().mockDate(new Date(2026, 0, 1));
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 0, 1));
     });
 
-    afterEach(() => jasmine.clock().uninstall());
+    afterEach(() => vi.useRealTimers());
 
     it('pauses on hover and resumes with the time left', () => {
       store.show({ title: 'Timed', kind: 'info', duration: 1000 });
       fixture.detectChanges();
 
-      jasmine.clock().tick(400);
+      vi.advanceTimersByTime(400);
       item().dispatchEvent(new PointerEvent('pointerenter'));
       fixture.detectChanges();
       expect(item().classList).toContain('paused');
 
-      jasmine.clock().tick(5000);
+      vi.advanceTimersByTime(5000);
       expect(storeCount()).toBe(1);
 
       item().dispatchEvent(new PointerEvent('pointerleave'));
       fixture.detectChanges();
       expect(item().classList).not.toContain('paused');
-      jasmine.clock().tick(599);
+      vi.advanceTimersByTime(599);
       expect(storeCount()).toBe(1);
-      jasmine.clock().tick(1);
+      vi.advanceTimersByTime(1);
       expect(storeCount()).toBe(0);
     });
 
@@ -233,11 +232,11 @@ describe('MnAlertOutletComponent default card', () => {
 
       const close = item().querySelector('button') as HTMLButtonElement;
       close.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-      jasmine.clock().tick(5000);
+      vi.advanceTimersByTime(5000);
       expect(storeCount()).toBe(1);
 
       close.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
-      jasmine.clock().tick(1000);
+      vi.advanceTimersByTime(1000);
       expect(storeCount()).toBe(0);
     });
   });

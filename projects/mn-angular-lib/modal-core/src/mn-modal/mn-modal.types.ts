@@ -968,9 +968,13 @@ export type BaseModalConfig<TResult = unknown> = {
   showActionIcons?: boolean;
   /** Polling configuration for periodic async operations */
   polling?: ModalPollingConfig<TResult>;
-  /** Handler called when the modal is cancelled or dismissed */
   readOnly?: boolean;
   disabled?: boolean;
+  /**
+   * Called once when the modal closes without a result (cancel, backdrop, Escape, Back on a
+   * wizard's first step, programmatic dismiss), with the reason, before `afterClosed$` emits.
+   * Not called when the modal completes.
+   */
   onCancel?: ModalCancelHandler<TResult>;
   /** i18n labels for buttons and UI text; each has a `…Key` twin taking a translation key. */
   i18n?: ModalI18nLabels & ModalI18nLabelKeys;

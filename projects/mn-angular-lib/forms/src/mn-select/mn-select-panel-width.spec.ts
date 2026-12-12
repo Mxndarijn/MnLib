@@ -73,7 +73,7 @@ describe('MnSelect (panel width)', () => {
     const panel = document.getElementById('width-select-listbox') as HTMLElement;
     const triggerWidth = trigger.getBoundingClientRect().width;
 
-    expect(panel.style.width).withContext('no fixed width').toBe('');
+    expect(panel.style.width, 'no fixed width').toBe('');
     expect(parseFloat(panel.style.minWidth)).toBe(triggerWidth);
     expect(parseFloat(panel.style.maxWidth)).toBeGreaterThanOrEqual(triggerWidth);
     expect(panel.classList).toContain('w-max');

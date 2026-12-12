@@ -67,7 +67,7 @@ describe('MnTabComponent (zoneless change detection)', () => {
         provideHttpClientTesting(),
         {
           provide: Router,
-          useValue: { navigate: jasmine.createSpy('navigate').and.resolveTo(true) },
+          useValue: { navigate: vi.fn().mockName('navigate').mockResolvedValue(true) },
         },
         { provide: ActivatedRoute, useValue: route },
       ],

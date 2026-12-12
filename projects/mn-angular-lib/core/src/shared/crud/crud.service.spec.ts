@@ -30,11 +30,15 @@ describe('CrudService', () => {
   }
 
   /** Answers the pending list request with an error and returns the failure the caller receives. */
-  function failWith(body: string | object | null, status: number, statusText = 'Error'): FailureResult {
+  function failWith(
+    body: string | object | null,
+    status: number,
+    statusText = 'Error',
+  ): FailureResult {
     const result = capture(service.getAll());
     httpMock.expectOne(`${baseUrl}/test`).flush(body, { status, statusText });
     const value = result();
-    expect(value?.ok).toBeFalse();
+    expect(value?.ok).toBe(false);
     return value as FailureResult;
   }
 
@@ -65,12 +69,19 @@ describe('CrudService', () => {
       expect(req.request.method).toBe('GET');
       req.flush(mockData);
 
-      expect(result()).toEqual(jasmine.objectContaining({ ok: true, data: mockData }));
+      expect(result()).toEqual(expect.objectContaining({ ok: true, data: mockData }));
     });
 
     it('sends query values as params, repeating arrays and skipping null and undefined', () => {
       service
-        .getAll({ search: 'term', active: true, page: 1, tags: ['a', 'b'], empty: null, missing: undefined })
+        .getAll({
+          search: 'term',
+          active: true,
+          page: 1,
+          tags: ['a', 'b'],
+          empty: null,
+          missing: undefined,
+        })
         .subscribe();
 
       const req = httpMock.expectOne((request) => request.url === `${baseUrl}/test`);
@@ -79,8 +90,8 @@ describe('CrudService', () => {
       expect(params.get('active')).toBe('true');
       expect(params.get('page')).toBe('1');
       expect(params.getAll('tags')).toEqual(['a', 'b']);
-      expect(params.has('empty')).toBeFalse();
-      expect(params.has('missing')).toBeFalse();
+      expect(params.has('empty')).toBe(false);
+      expect(params.has('missing')).toBe(false);
       req.flush([]);
     });
   });
@@ -94,7 +105,7 @@ describe('CrudService', () => {
       expect(req.request.method).toBe('GET');
       req.flush(mockData);
 
-      expect(result()).toEqual(jasmine.objectContaining({ ok: true, data: mockData }));
+      expect(result()).toEqual(expect.objectContaining({ ok: true, data: mockData }));
     });
   });
 
@@ -109,7 +120,7 @@ describe('CrudService', () => {
       expect(req.request.body).toEqual(payload);
       req.flush(mockResponse);
 
-      expect(result()).toEqual(jasmine.objectContaining({ ok: true, data: mockResponse }));
+      expect(result()).toEqual(expect.objectContaining({ ok: true, data: mockResponse }));
     });
 
     it('update PUTs and patch PATCHes the payload to the item URL', () => {
@@ -144,9 +155,9 @@ describe('CrudService', () => {
       req.flush([{ id: 1, name: 'A' }], { headers: { 'X-Total': '1' } });
 
       const value = result();
-      expect(value?.ok).toBeTrue();
+      expect(value?.ok).toBe(true);
       if (value?.ok) {
-        expect(value.data instanceof HttpResponse).toBeTrue();
+        expect(value.data instanceof HttpResponse).toBe(true);
         expect(value.data.body).toEqual([{ id: 1, name: 'A' }]);
         expect(value.meta?.statusCode).toBe(200);
         expect(value.meta?.headers?.get('X-Total')).toBe('1');
@@ -156,7 +167,11 @@ describe('CrudService', () => {
 
   describe('failures', () => {
     it('turns an error response into a failure result instead of throwing', () => {
-      const failure = failWith('Error', HttpStatusCode.InternalServerError, 'Internal Server Error');
+      const failure = failWith(
+        'Error',
+        HttpStatusCode.InternalServerError,
+        'Internal Server Error',
+      );
       expect(failure.error.status).toBe(HttpStatusCode.InternalServerError);
       expect(failure.meta?.statusCode).toBe(HttpStatusCode.InternalServerError);
     });
@@ -173,7 +188,10 @@ describe('CrudService', () => {
     });
 
     it('collects field validation errors, wrapping a single string in a list', () => {
-      const failure = failWith({ errors: { email: ['Invalid format', 'Too short'], password: 'Required' } }, 422);
+      const failure = failWith(
+        { errors: { email: ['Invalid format', 'Too short'], password: 'Required' } },
+        422,
+      );
       expect(failure.error.validationErrors).toEqual({
         email: ['Invalid format', 'Too short'],
         password: ['Required'],
@@ -189,9 +207,9 @@ describe('CrudService', () => {
         HttpStatusCode.ServiceUnavailable,
         HttpStatusCode.GatewayTimeout,
       ]) {
-        expect(failWith(null, status).error.retryable).withContext(`status ${status}`).toBeTrue();
+        expect(failWith(null, status).error.retryable, `status ${status}`).toBe(true);
       }
-      expect(failWith(null, HttpStatusCode.BadRequest).error.retryable).toBeFalse();
+      expect(failWith(null, HttpStatusCode.BadRequest).error.retryable).toBe(false);
     });
 
     it('reports a network error as an unknown status', () => {
@@ -199,10 +217,10 @@ describe('CrudService', () => {
       httpMock.expectOne(`${baseUrl}/test/1`).error(new ProgressEvent('error'), { status: 0 });
 
       const value = result() as FailureResult;
-      expect(value.ok).toBeFalse();
+      expect(value.ok).toBe(false);
       expect(value.error.status).toBeNull();
       expect(value.error.message).toBe('Unknown error');
-      expect(value.error.retryable).toBeFalse();
+      expect(value.error.retryable).toBe(false);
     });
   });
 });

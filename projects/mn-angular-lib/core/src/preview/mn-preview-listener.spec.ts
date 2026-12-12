@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -18,15 +19,17 @@ describe('enableMnPreviewMode', () => {
     window.dispatchEvent(new MessageEvent('message', { data, origin }));
 
   /** Lets the async message handler run. */
-  const settle = () => new Promise(resolve => setTimeout(resolve));
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     lang = TestBed.inject(MnLanguageService);
     config = TestBed.inject(MnConfigService);
     posted = [];
-    // Karma runs the specs in a frame, so the listener talks to window.parent.
-    spyOn(window.parent, 'postMessage').and.callFake(((message: MnPreviewEvent) => {
+    // Vitest browser mode runs the specs in an iframe, so the listener talks to window.parent.
+    vi.spyOn(window.parent, 'postMessage').mockImplementation(((message: MnPreviewEvent) => {
       posted.push(message);
     }) as typeof window.postMessage);
     host = document.createElement('div');
@@ -41,13 +44,18 @@ describe('enableMnPreviewMode', () => {
 
   it('tells the editor it is ready, so content posted from then on arrives', () => {
     enableMnPreviewMode(config, lang, [EDITOR]);
-    expect(posted).toContain(jasmine.objectContaining({ type: 'mn-preview-ready', path: location.pathname }));
-    expect((window.parent.postMessage as jasmine.Spy).calls.mostRecent().args[1]).toBe(EDITOR);
+    expect(posted).toContainEqual(
+      expect.objectContaining({ type: 'mn-preview-ready', path: location.pathname }),
+    );
+    expect(vi.mocked(window.parent.postMessage as Mock).mock.lastCall![1]).toBe(EDITOR);
   });
 
   it('ignores messages from origins it was not given', async () => {
     enableMnPreviewMode(config, lang, [EDITOR]);
-    send({ type: 'mn-translations-update', translations: { en: { hello: 'Hi' } } }, 'https://evil.example');
+    send(
+      { type: 'mn-translations-update', translations: { en: { hello: 'Hi' } } },
+      'https://evil.example',
+    );
     await settle();
     expect(lang.translate('hello')).toBe('hello');
   });
@@ -69,14 +77,18 @@ describe('enableMnPreviewMode', () => {
     await settle();
 
     span.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-    expect(span.hasAttribute('data-mn-preview-hover')).toBeTrue();
+    expect(span.hasAttribute('data-mn-preview-hover')).toBe(true);
 
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     span.dispatchEvent(click);
-    expect(click.defaultPrevented).toBeTrue();
-    expect(posted).toContain(jasmine.objectContaining({
-      type: 'mn-preview-select', kind: 'text', text: 'Vraag een offerte aan',
-    }));
+    expect(click.defaultPrevented).toBe(true);
+    expect(posted).toContainEqual(
+      expect.objectContaining({
+        type: 'mn-preview-select',
+        kind: 'text',
+        text: 'Vraag een offerte aan',
+      }),
+    );
   });
 
   it('reports a clicked image by its source', async () => {
@@ -84,10 +96,17 @@ describe('enableMnPreviewMode', () => {
     host.innerHTML = '<img src="/logo.webp" alt="Logo">';
     send({ type: 'mn-preview-edit-mode', enabled: true });
     await settle();
-    host.querySelector('img')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    expect(posted).toContain(jasmine.objectContaining({
-      type: 'mn-preview-select', kind: 'image', src: '/logo.webp', alt: 'Logo',
-    }));
+    host
+      .querySelector('img')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(posted).toContainEqual(
+      expect.objectContaining({
+        type: 'mn-preview-select',
+        kind: 'image',
+        src: '/logo.webp',
+        alt: 'Logo',
+      }),
+    );
   });
 
   it('keeps the page where it was when the site redraws after an update', async () => {
@@ -98,11 +117,18 @@ describe('enableMnPreviewMode', () => {
     expect(at).toBeGreaterThan(0);
     // A site that rebuilds its page a moment after new content arrives, as PBB does.
     const redraw = (e: MessageEvent) => {
-      if ((e.data as { type?: string })?.type === 'mn-config-update') setTimeout(() => window.scrollTo(0, 0), 50);
+      if (
+        (
+          e.data as {
+            type?: string;
+          }
+        )?.type === 'mn-config-update'
+      )
+        setTimeout(() => window.scrollTo(0, 0), 50);
     };
     window.addEventListener('message', redraw);
     send({ type: 'mn-config-update', config: { defaults: {} } });
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 300));
     window.removeEventListener('message', redraw);
     expect(window.scrollY).toBe(at);
     window.scrollTo(0, 0);
@@ -116,7 +142,7 @@ describe('enableMnPreviewMode', () => {
     await settle();
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     host.querySelector('span')!.dispatchEvent(click);
-    expect(click.defaultPrevented).toBeFalse();
+    expect(click.defaultPrevented).toBe(false);
     expect(document.getElementById('mn-preview-edit-style')).toBeNull();
     expect(document.getElementById('mn-preview-hover-frame')).toBeNull();
   });

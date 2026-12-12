@@ -51,18 +51,21 @@ describe('MnTable data source configuration', () => {
 
   /** The table's row checkboxes, named by `selectionLabel`. */
   function checkbox(name: string): HTMLInputElement {
-    return fixture.nativeElement.querySelector(`tbody input[type="checkbox"][aria-label="${name}"]`);
+    return fixture.nativeElement.querySelector(
+      `tbody input[type="checkbox"][aria-label="${name}"]`,
+    );
   }
 
   /** The names on the selection summary's tags. */
   function tagNames(): string[] {
-    return Array.from(fixture.nativeElement.querySelectorAll('ul li span.truncate'))
-      .map((tag) => (tag as HTMLElement).textContent?.trim() ?? '');
+    return Array.from(fixture.nativeElement.querySelectorAll('ul li span.truncate')).map(
+      (tag) => (tag as HTMLElement).textContent?.trim() ?? '',
+    );
   }
 
   beforeEach(async () => {
     rows = signal<Row[]>([...ROWS]);
-    spyOn(console, 'error');
+    vi.spyOn(console, 'error').mockReturnValue(undefined);
     await TestBed.configureTestingModule({
       imports: [MnTable],
       providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
@@ -128,14 +131,16 @@ describe('MnTable data source configuration', () => {
   });
 
   it('hides responsive columns behind container queries, not viewport ones', async () => {
-    await render(makeDataSource({
-      columns: [
-        { key: 'name', header: 'Name', cell: (row) => row.name },
-        { key: 'sm', header: 'Sm', cell: () => 'sm', hiddenBelow: 'sm' },
-        { key: 'md', header: 'Md', cell: () => 'md', hiddenBelow: 'md' },
-        { key: 'lg', header: 'Lg', cell: () => 'lg', hiddenBelow: 'lg' },
-      ],
-    }));
+    await render(
+      makeDataSource({
+        columns: [
+          { key: 'name', header: 'Name', cell: (row) => row.name },
+          { key: 'sm', header: 'Sm', cell: () => 'sm', hiddenBelow: 'sm' },
+          { key: 'md', header: 'Md', cell: () => 'md', hiddenBelow: 'md' },
+          { key: 'lg', header: 'Lg', cell: () => 'lg', hiddenBelow: 'lg' },
+        ],
+      }),
+    );
 
     // The table's chrome must declare itself a container, or the `@` variants below
     // have nothing to measure and would never match.
@@ -181,16 +186,18 @@ describe('MnTable data source configuration', () => {
   });
 
   it('pins the measured widths once real rows are on screen, by default', async () => {
-    await render(makeDataSource({
-      columns: [
-        { key: 'name', header: 'Name', cell: (row) => row.name },
-        {
-          key: 'note',
-          header: 'Note',
-          cell: () => 'a considerably longer cell value than the name',
-        },
-      ],
-    }));
+    await render(
+      makeDataSource({
+        columns: [
+          { key: 'name', header: 'Name', cell: (row) => row.name },
+          {
+            key: 'note',
+            header: 'Note',
+            cell: () => 'a considerably longer cell value than the name',
+          },
+        ],
+      }),
+    );
 
     const table: HTMLTableElement = fixture.nativeElement.querySelector('table');
     expect(table.classList).toContain('table-fixed');
@@ -216,17 +223,19 @@ describe('MnTable data source configuration', () => {
   });
 
   it('never lets the pinned widths overflow the table', async () => {
-    await render(makeDataSource({
-      columns: [
-        { key: 'name', header: 'Name', cell: (row) => row.name },
-        {
-          key: 'email',
-          header: 'Email',
-          cell: () => 'someone.with.a.long.address@example-company.com',
-        },
-        { key: 'role', header: 'Role', cell: () => 'Developer', width: '140px' },
-      ],
-    }));
+    await render(
+      makeDataSource({
+        columns: [
+          { key: 'name', header: 'Name', cell: (row) => row.name },
+          {
+            key: 'email',
+            header: 'Email',
+            cell: () => 'someone.with.a.long.address@example-company.com',
+          },
+          { key: 'role', header: 'Role', cell: () => 'Developer', width: '140px' },
+        ],
+      }),
+    );
 
     const wrapper: HTMLElement = fixture.nativeElement.querySelector('.overflow-x-auto');
     // scrollWidth > clientWidth is exactly the spurious-scrollbar symptom.
@@ -234,16 +243,18 @@ describe('MnTable data source configuration', () => {
   });
 
   it('lets a declared width win over a pinned one', async () => {
-    await render(makeDataSource({
-      columns: [
-        { key: 'name', header: 'Name', cell: (row) => row.name, width: '123px' },
-        {
-          key: 'note',
-          header: 'Note',
-          cell: () => 'a much longer value that will be the widest column',
-        },
-      ],
-    }));
+    await render(
+      makeDataSource({
+        columns: [
+          { key: 'name', header: 'Name', cell: (row) => row.name, width: '123px' },
+          {
+            key: 'note',
+            header: 'Note',
+            cell: () => 'a much longer value that will be the widest column',
+          },
+        ],
+      }),
+    );
 
     const header: HTMLTableCellElement = fixture.nativeElement.querySelector(
       'thead th[data-column-key="name"]',
@@ -261,13 +272,15 @@ describe('MnTable data source configuration', () => {
       { id: '1', name: 'Alice' },
       { id: '2', name: 'Bob' },
     ]);
-    await render(makeDataSource({
-      rows: rows,
-      selectionMode: 'multi',
-      selectionSummary: true,
-      initialSelectedIds: ['1'],
-      columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
-    }));
+    await render(
+      makeDataSource({
+        rows: rows,
+        selectionMode: 'multi',
+        selectionSummary: true,
+        initialSelectedIds: ['1'],
+        columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
+      }),
+    );
 
     const summaryText = (): string =>
       fixture.nativeElement.querySelector('ul')?.textContent?.trim() ?? '';
@@ -298,14 +311,16 @@ describe('MnTable data source configuration', () => {
     ]);
     const selectedRows = signal<Row[]>([]);
     const emitted: Row[][] = [];
-    await render(makeDataSource({
-      rows: pageRows,
-      selectionMode: 'multi',
-      selectionSummary: true,
-      selectedRows,
-      selectionLabel: (row) => row.name,
-      columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
-    }));
+    await render(
+      makeDataSource({
+        rows: pageRows,
+        selectionMode: 'multi',
+        selectionSummary: true,
+        selectedRows,
+        selectionLabel: (row) => row.name,
+        columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
+      }),
+    );
     fixture.componentInstance.selectionChange.subscribe((rows: Row[]) => emitted.push(rows));
 
     // Select Alice on page 1.
@@ -326,26 +341,39 @@ describe('MnTable data source configuration', () => {
     await fixture.whenStable();
 
     expect(tagNames().sort()).toEqual(['Alice', 'Charlie']);
-    expect(emitted.at(-1)?.map((r) => r.id).sort()).toEqual(['1', '3']);
-    expect(selectedRows().map((r) => r.id).sort()).toEqual(['1', '3']);
+    expect(
+      emitted
+        .at(-1)
+        ?.map((r) => r.id)
+        .sort(),
+    ).toEqual(['1', '3']);
+    expect(
+      selectedRows()
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual(['1', '3']);
   });
 
   it('hides the selection summary when nothing is selected', async () => {
-    await render(makeDataSource({
-      selectionMode: 'multi',
-      selectionSummary: true,
-    }));
+    await render(
+      makeDataSource({
+        selectionMode: 'multi',
+        selectionSummary: true,
+      }),
+    );
 
     expect(fixture.nativeElement.querySelector('ul')).toBeNull();
   });
 
   it('names each row checkbox from selectionLabel (cVNWtAqj)', async () => {
     // Payment-request MULTI_SELECT_TABLE was nameless: props were only `{id,size}`.
-    await render(makeDataSource({
-      selectionMode: 'multi',
-      selectionLabel: (row) => row.name,
-      columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
-    }));
+    await render(
+      makeDataSource({
+        selectionMode: 'multi',
+        selectionLabel: (row) => row.name,
+        columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
+      }),
+    );
 
     const boxes: NodeListOf<HTMLInputElement> = fixture.nativeElement.querySelectorAll(
       'tbody input[type="checkbox"]',
@@ -357,12 +385,14 @@ describe('MnTable data source configuration', () => {
   });
 
   it('removes a single row from the selection via its tag', async () => {
-    await render(makeDataSource({
-      selectionMode: 'multi',
-      selectionSummary: true,
-      initialSelectedIds: ['1'],
-      columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
-    }));
+    await render(
+      makeDataSource({
+        selectionMode: 'multi',
+        selectionSummary: true,
+        initialSelectedIds: ['1'],
+        columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
+      }),
+    );
 
     const remove: HTMLButtonElement = fixture.nativeElement.querySelector('ul button');
     expect(remove).toBeTruthy();
@@ -374,31 +404,38 @@ describe('MnTable data source configuration', () => {
 
   it('lets the data source override the responsive tag limit', async () => {
     const many: Row[] = Array.from({ length: 30 }, (_, i) => ({ id: String(i), name: `Row ${i}` }));
-    await render(makeDataSource({
-      rows: signal<Row[]>(many),
-      selectionMode: 'multi',
-      selectionSummary: true,
-      selectionSummaryLimit: 2,
-      initialSelectedIds: many.map((row) => row.id),
-      columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
-    }));
+    await render(
+      makeDataSource({
+        rows: signal<Row[]>(many),
+        selectionMode: 'multi',
+        selectionSummary: true,
+        selectionSummaryLimit: 2,
+        initialSelectedIds: many.map((row) => row.id),
+        columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
+      }),
+    );
 
     // An explicit limit wins over whatever the width would have chosen.
     expect(tagNames().length).toBe(2);
-    expect(fixture.nativeElement.querySelector('ul button[aria-expanded]')?.textContent?.trim()).toBe('+28 more');
+    expect(
+      fixture.nativeElement.querySelector('ul button[aria-expanded]')?.textContent?.trim(),
+    ).toBe('+28 more');
   });
 
   it('collapses a large selection behind a show-more control', async () => {
     const many: Row[] = Array.from({ length: 30 }, (_, i) => ({ id: String(i), name: `Row ${i}` }));
-    await render(makeDataSource({
-      rows: signal<Row[]>(many),
-      selectionMode: 'multi',
-      selectionSummary: true,
-      initialSelectedIds: many.map((row) => row.id),
-      columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
-    }));
+    await render(
+      makeDataSource({
+        rows: signal<Row[]>(many),
+        selectionMode: 'multi',
+        selectionSummary: true,
+        initialSelectedIds: many.map((row) => row.id),
+        columns: [{ key: 'name', header: 'Name', cell: (row) => row.name }],
+      }),
+    );
 
-    const toggle = (): HTMLButtonElement => fixture.nativeElement.querySelector('ul button[aria-expanded]');
+    const toggle = (): HTMLButtonElement =>
+      fixture.nativeElement.querySelector('ul button[aria-expanded]');
 
     // 30 selected, but only the default 8 tags render, so the summary cannot grow
     // without bound and shove the table off screen.
@@ -447,7 +484,7 @@ describe('MnTable data source configuration', () => {
     const header: HTMLTableCellElement = fixture.nativeElement.querySelector(
       'thead th[data-column-key="image"]',
     );
-    expect(header).withContext('the late column should render a header cell').toBeTruthy();
+    expect(header, 'the late column should render a header cell').toBeTruthy();
     expect(header.textContent?.trim()).toBe('Cover image');
   });
 
@@ -463,9 +500,7 @@ describe('MnTable data source configuration', () => {
       const selectionHeader: HTMLTableCellElement = fixture.nativeElement.querySelector(
         'thead tr:first-child th:not([data-column-key])',
       );
-      expect(selectionHeader)
-        .withContext('the selection column should render a header')
-        .toBeTruthy();
+      expect(selectionHeader, 'the selection column should render a header').toBeTruthy();
       expect(selectionHeader.querySelector('.sr-only')?.textContent?.trim()).toBe('Selection');
     });
   }
@@ -485,8 +520,8 @@ describe('MnTable data source configuration', () => {
     state.set(MnCollectionState.RETRIEVED);
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('[role="status"]').textContent?.trim()).toBe('');
-    expect(
-      fixture.nativeElement.querySelector('[role="region"]').hasAttribute('aria-busy'),
-    ).toBeFalse();
+    expect(fixture.nativeElement.querySelector('[role="region"]').hasAttribute('aria-busy')).toBe(
+      false,
+    );
   });
 });

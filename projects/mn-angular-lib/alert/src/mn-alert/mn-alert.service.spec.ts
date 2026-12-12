@@ -1,6 +1,13 @@
-import {TestBed} from '@angular/core/testing';
-import {take} from 'rxjs';
-import {DEFAULT_MN_ALERT_CONFIG, MN_ALERT_CONFIG, MnAlert, MnAlertConfig, MnAlertService, MnAlertStore} from '.';
+import { TestBed } from '@angular/core/testing';
+import { take } from 'rxjs';
+import {
+  DEFAULT_MN_ALERT_CONFIG,
+  MN_ALERT_CONFIG,
+  MnAlert,
+  MnAlertConfig,
+  MnAlertService,
+  MnAlertStore,
+} from '.';
 
 describe('MnAlertService', () => {
   let service: MnAlertService;
@@ -9,7 +16,7 @@ describe('MnAlertService', () => {
   /** Builds the service over a real store, optionally with a host config. */
   function setup(cfg?: MnAlertConfig): void {
     TestBed.configureTestingModule({
-      providers: cfg ? [{provide: MN_ALERT_CONFIG, useValue: cfg}] : [],
+      providers: cfg ? [{ provide: MN_ALERT_CONFIG, useValue: cfg }] : [],
     });
     service = TestBed.inject(MnAlertService);
     store = TestBed.inject(MnAlertStore);
@@ -18,7 +25,7 @@ describe('MnAlertService', () => {
   /** The alerts the store holds right now. */
   function shown(): MnAlert[] {
     let list: MnAlert[] = [];
-    store.alerts$.pipe(take(1)).subscribe(l => (list = l));
+    store.alerts$.pipe(take(1)).subscribe((l) => (list = l));
     return list;
   }
 
@@ -35,40 +42,44 @@ describe('MnAlertService', () => {
 
     service.info('Hello');
 
-    expect(last()).toEqual(jasmine.objectContaining({
-      title: 'Hello',
-      subTitle: undefined,
-      kind: 'info',
-      duration: DEFAULT_MN_ALERT_CONFIG.durations.info,
-      cssClass: DEFAULT_MN_ALERT_CONFIG.cssClasses.info,
-    }));
+    expect(last()).toEqual(
+      expect.objectContaining({
+        title: 'Hello',
+        subTitle: undefined,
+        kind: 'info',
+        duration: DEFAULT_MN_ALERT_CONFIG.durations.info,
+        cssClass: DEFAULT_MN_ALERT_CONFIG.cssClasses.info,
+      }),
+    );
   });
 
   it('merges a provided config over the defaults and applies finalize()', () => {
     setup({
-      durations: {info: 123, default: 999},
-      cssClasses: {info: 'custom-info'},
-      icons: {info: {name: 'i'}},
+      durations: { info: 123, default: 999 },
+      cssClasses: { info: 'custom-info' },
+      icons: { info: { name: 'i' } },
       fallbackDuration: 111,
-      finalize: (a) => ({...a, meta: {...(a.meta ?? {}), finalized: true}}),
+      finalize: (a) => ({ ...a, meta: { ...(a.meta ?? {}), finalized: true } }),
     });
 
-    service.info('Hi', 'Sub', {meta: {x: 1}});
+    service.info('Hi', 'Sub', { meta: { x: 1 } });
 
     const shownAlert = last();
-    expect(shownAlert).toEqual(jasmine.objectContaining({
-      title: 'Hi',
-      subTitle: 'Sub',
-      kind: 'info',
-      duration: 123,
-      cssClass: 'custom-info',
-      icon: {name: 'i'},
-    }));
-    expect(shownAlert.meta).toEqual(jasmine.objectContaining({x: 1, finalized: true}));
+    expect(shownAlert).toEqual(
+      expect.objectContaining({
+        title: 'Hi',
+        subTitle: 'Sub',
+        kind: 'info',
+        duration: 123,
+        cssClass: 'custom-info',
+        icon: { name: 'i' },
+      }),
+    );
+    expect(shownAlert.meta).toEqual(expect.objectContaining({ x: 1, finalized: true }));
   });
 
   it('falls back to fallbackDuration when the per-kind duration is null or missing', () => {
-    setup({durations: {success: null}, fallbackDuration: 321});
+    setup({ durations: { success: null }, fallbackDuration: 321 });
 
     service.success('S');
     expect(last().duration).toBe(321);
@@ -78,21 +89,40 @@ describe('MnAlertService', () => {
   });
 
   it('lets an explicit duration and cssClass on a kind helper win over the config', () => {
-    setup({durations: {error: 50}, cssClasses: {error: 'cfg'}});
+    setup({ durations: { error: 50 }, cssClasses: { error: 'cfg' } });
 
-    service.error('E', undefined, {duration: 0, cssClass: 'mine'});
+    service.error('E', undefined, { duration: 0, cssClass: 'mine' });
 
-    expect(last()).toEqual(jasmine.objectContaining({kind: 'error', duration: 0, cssClass: 'mine'}));
+    expect(last()).toEqual(
+      expect.objectContaining({ kind: 'error', duration: 0, cssClass: 'mine' }),
+    );
   });
 
   it('show() passes the input through and returns the id of the shown alert', () => {
     setup();
 
-    const id = service.show({title: 'T', subTitle: 'S', duration: 10, kind: 'error', cssClass: 'c', icon: 'i', meta: {a: 1}});
+    const id = service.show({
+      title: 'T',
+      subTitle: 'S',
+      duration: 10,
+      kind: 'error',
+      cssClass: 'c',
+      icon: 'i',
+      meta: { a: 1 },
+    });
 
-    expect(last()).toEqual(jasmine.objectContaining({
-      id, title: 'T', subTitle: 'S', duration: 10, kind: 'error', cssClass: 'c', icon: 'i', meta: {a: 1},
-    }));
+    expect(last()).toEqual(
+      expect.objectContaining({
+        id,
+        title: 'T',
+        subTitle: 'S',
+        duration: 10,
+        kind: 'error',
+        cssClass: 'c',
+        icon: 'i',
+        meta: { a: 1 },
+      }),
+    );
   });
 
   it('dismisses one alert by id and clears all', () => {
@@ -101,7 +131,7 @@ describe('MnAlertService', () => {
     service.info('B');
 
     service.dismiss(first);
-    expect(shown().map(a => a.title)).toEqual(['B']);
+    expect(shown().map((a) => a.title)).toEqual(['B']);
 
     service.clear();
     expect(shown()).toEqual([]);

@@ -110,7 +110,7 @@ describe('MnBreadcrumbs', () => {
   });
 
   it('emits crumbClick and runs the crumb callback on click', async () => {
-    const spy = jasmine.createSpy('onClick');
+    const spy = vi.fn().mockName('onClick');
     host.data.set({ items: [{ label: 'Home', onClick: spy }, { label: 'Current' }] });
     await fixture.whenStable();
 
@@ -137,7 +137,7 @@ describe('MnBreadcrumbs', () => {
   });
 
   it('emits crumbClick for the parent when the collapsed control is used', async () => {
-    const spy = jasmine.createSpy('onClick');
+    const spy = vi.fn().mockName('onClick');
     host.data.set({
       items: [{ label: 'Home' }, { label: 'Library', onClick: spy }, { label: 'Current' }],
     });
@@ -189,7 +189,7 @@ describe('MnBreadcrumbs', () => {
   });
 
   it('emits back without touching history when a backHref is set', async () => {
-    const backSpy = spyOn(window.history, 'back');
+    const backSpy = vi.spyOn(window.history, 'back').mockReturnValue(undefined);
     host.data.set({ items: [], backHref: '/parent' });
     await fixture.whenStable();
 
@@ -199,7 +199,7 @@ describe('MnBreadcrumbs', () => {
   });
 
   it('emits back and steps through history when no backHref is set', async () => {
-    const backSpy = spyOn(window.history, 'back');
+    const backSpy = vi.spyOn(window.history, 'back').mockReturnValue(undefined);
     host.data.set({ items: [] });
     await fixture.whenStable();
 

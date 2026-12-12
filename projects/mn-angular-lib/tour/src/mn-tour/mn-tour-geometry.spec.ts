@@ -41,15 +41,20 @@ describe('mn-tour geometry', () => {
   });
 
   it('pads a box on every side', () => {
-    expect(padBox({ top: 10, left: 20, width: 30, height: 40 }, 5)).toEqual({ top: 5, left: 15, width: 40, height: 50 });
+    expect(padBox({ top: 10, left: 20, width: 30, height: 40 }, 5)).toEqual({
+      top: 5,
+      left: 15,
+      width: 40,
+      height: 50,
+    });
   });
 
   it('only calls a box changed past half a pixel', () => {
     const a = { top: 10, left: 10, width: 10, height: 10 };
-    expect(boxChanged(a, { ...a, top: 10.4 })).toBeFalse();
-    expect(boxChanged(a, { ...a, top: 11 })).toBeTrue();
-    expect(boxChanged(null, a)).toBeTrue();
-    expect(boxChanged(null, null)).toBeFalse();
+    expect(boxChanged(a, { ...a, top: 10.4 })).toBe(false);
+    expect(boxChanged(a, { ...a, top: 11 })).toBe(true);
+    expect(boxChanged(null, a)).toBe(true);
+    expect(boxChanged(null, null)).toBe(false);
   });
 
   describe('targets', () => {
@@ -99,7 +104,7 @@ describe('mn-tour geometry', () => {
     it('does not re-query the document for attribute churn unrelated to markers', async () => {
       const busy = add('busy');
       const waiting = waitForTourTarget('late', 1000);
-      const query = spyOn(document, 'querySelectorAll').and.callThrough();
+      const query = vi.spyOn(document, 'querySelectorAll');
       for (let i = 0; i < 20; i++) {
         busy.setAttribute('data-frame', String(i));
         busy.style.opacity = String(i / 20);

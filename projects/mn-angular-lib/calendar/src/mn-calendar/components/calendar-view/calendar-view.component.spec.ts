@@ -1,9 +1,9 @@
-import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {BehaviorSubject} from 'rxjs';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { BehaviorSubject } from 'rxjs';
 
-import {CalendarViewComponent} from './calendar-view.component';
-import {CalendarView} from 'mn-angular-lib/calendar-core';
-import {MnLanguageService} from 'mn-angular-lib/core';
+import { CalendarViewComponent } from './calendar-view.component';
+import { CalendarView } from 'mn-angular-lib/calendar-core';
+import { MnLanguageService } from 'mn-angular-lib/core';
 
 /** Minimal stub of MnLanguageService so the component needs no HttpClient. */
 class LanguageStub {
@@ -106,7 +106,9 @@ describe('CalendarViewComponent', () => {
 
   /** The label of the selected view tab. */
   function selectedTab(): string {
-    return tabs().find((t) => t.getAttribute('aria-selected') === 'true')!.textContent!.trim();
+    return tabs()
+      .find((t) => t.getAttribute('aria-selected') === 'true')!
+      .textContent!.trim();
   }
 
   beforeEach(async () => {
@@ -114,13 +116,13 @@ describe('CalendarViewComponent', () => {
     // desktop viewport so the responsive mobile breakpoint — which forces day view on a narrow
     // window — doesn't override the view under test on whatever size the Karma browser opens at.
     mediaQuery = undefined;
-    spyOn(window, 'matchMedia').and.callFake((media: string) => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((media: string) => {
       mediaQuery = new FakeMediaQueryList(media);
       return mediaQuery as unknown as MediaQueryList;
     });
     await TestBed.configureTestingModule({
       imports: [CalendarViewComponent],
-      providers: [{provide: MnLanguageService, useClass: LanguageStub}],
+      providers: [{ provide: MnLanguageService, useClass: LanguageStub }],
     }).compileComponents();
   });
 
@@ -128,12 +130,12 @@ describe('CalendarViewComponent', () => {
     it('keeps inactive tabs on base-content and marks the active tab bold', async () => {
       await createCalendar(CalendarView.WEEK);
 
-      const active = tabs().find(t => t.getAttribute('aria-selected') === 'true')!;
-      const inactive = tabs().filter(t => t !== active);
+      const active = tabs().find((t) => t.getAttribute('aria-selected') === 'true')!;
+      const inactive = tabs().filter((t) => t !== active);
 
       expect(active.classList).toContain('font-semibold');
       expect(inactive.length).toBe(2);
-      inactive.forEach(t => expect(t.classList).toContain('text-base-content!'));
+      inactive.forEach((t) => expect(t.classList).toContain('text-base-content!'));
     });
 
     it('switches the rendered view and the period label without moving the focus day', async () => {
@@ -215,7 +217,7 @@ describe('CalendarViewComponent', () => {
       await clickButton('Today');
 
       const today = new Date();
-      const expected = today.toLocaleDateString('en-US', {month: 'long', day: 'numeric'});
+      const expected = today.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
       expect(periodLabel()).toBe(expected);
     });
 
@@ -263,27 +265,27 @@ describe('CalendarViewComponent', () => {
   });
 
   describe('accessibility', () => {
-    it('ties each calendar\'s tabs to its own panel and date picker', async () => {
+    it("ties each calendar's tabs to its own panel and date picker", async () => {
       await createCalendar(CalendarView.WEEK);
       const firstPanel = root().querySelector('[role="tabpanel"]')!.id;
-      expect(tabs().every((t) => t.getAttribute('aria-controls') === firstPanel)).toBeTrue();
+      expect(tabs().every((t) => t.getAttribute('aria-controls') === firstPanel)).toBe(true);
       expect(root().querySelector('input[type="date"]')!.id).toBe(`${firstPanel}-date`);
 
       await createCalendar(CalendarView.WEEK);
       const secondPanel = root().querySelector('[role="tabpanel"]')!.id;
       expect(secondPanel).not.toBe(firstPanel);
-      expect(tabs().every((t) => t.getAttribute('aria-controls') === secondPanel)).toBeTrue();
+      expect(tabs().every((t) => t.getAttribute('aria-controls') === secondPanel)).toBe(true);
     });
   });
 
   describe('the mobile breakpoint', () => {
     it('watches the breakpoint through matchMedia instead of a window resize listener', async () => {
-      const addListener = spyOn(window, 'addEventListener').and.callThrough();
+      const addListener = vi.spyOn(window, 'addEventListener');
       await createCalendar(CalendarView.WEEK);
 
       expect(mediaQuery?.media).toBe('not all and (min-width: 768px)');
       expect(mediaQuery?.listeners.size).toBe(1);
-      expect(addListener.calls.allArgs().some(([type]) => type === 'resize')).toBeFalse();
+      expect(vi.mocked(addListener).mock.calls.some(([type]) => type === 'resize')).toBe(false);
     });
 
     it('switches to day view below the breakpoint and keeps the switcher usable (gM2XdeMo)', async () => {

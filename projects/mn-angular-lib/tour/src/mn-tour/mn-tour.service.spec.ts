@@ -86,8 +86,8 @@ describe('MnTourService', () => {
     service = TestBed.inject(MnTourService);
     compact = false;
     reduced = true;
-    spyOn(service, 'isCompactViewport').and.callFake(() => compact);
-    spyOn(service, 'prefersReducedMotion').and.callFake(() => reduced);
+    vi.spyOn(service, 'isCompactViewport').mockImplementation(() => compact);
+    vi.spyOn(service, 'prefersReducedMotion').mockImplementation(() => reduced);
     addTarget('a', 100, 100);
     addTarget('b', 300, 100);
     addTarget('c', 500, 100);
@@ -107,10 +107,14 @@ describe('MnTourService', () => {
       const c = card()!;
       expect(c.classList).toContain('mn-tour-card--beside');
       expect(c.getAttribute('role')).toBe('dialog');
-      expect(document.getElementById(c.getAttribute('aria-labelledby')!)?.textContent).toContain('Stap A');
-      expect(document.getElementById(c.getAttribute('aria-describedby')!)?.textContent).toContain('Uitleg A');
+      expect(document.getElementById(c.getAttribute('aria-labelledby')!)?.textContent).toContain(
+        'Stap A',
+      );
+      expect(document.getElementById(c.getAttribute('aria-describedby')!)?.textContent).toContain(
+        'Uitleg A',
+      );
       expect(c.textContent).toContain('Rondleiding');
-      expect(c.contains(document.activeElement)).toBeTrue();
+      expect(c.contains(document.activeElement)).toBe(true);
 
       // The ring is the target's box plus padding.
       const h = hole()!;
@@ -160,7 +164,10 @@ describe('MnTourService', () => {
 
     it('offers the next tour on the final card', async () => {
       const ref = service.start(
-        opts({ startAt: 2, nextTour: { kicker: 'Volgende rondleiding', title: 'Baan reserveren', meta: '4 stappen' } }),
+        opts({
+          startAt: 2,
+          nextTour: { kicker: 'Volgende rondleiding', title: 'Baan reserveren', meta: '4 stappen' },
+        }),
       );
       await until(() => title() === 'Stap C');
       const block = card()!.querySelector('.mn-tour-next')!;
@@ -207,13 +214,16 @@ describe('MnTourService', () => {
 
       it('completes the tour without the next tour, then calls run once', async () => {
         const order: string[] = [];
-        const run = jasmine.createSpy('run').and.callFake(() => void order.push('run'));
+        const run = vi
+          .fn()
+          .mockName('run')
+          .mockImplementation(() => void order.push('run'));
         const ref = service.start(opts({ startAt: 2, finalLink: { label: 'Help', run } }));
         void ref.result.then(() => order.push('result'));
         await until(() => title() === 'Stap C');
         link()!.click();
         expect(await ref.result).toEqual({ status: 'completed', step: 2, startNext: false });
-        await until(() => run.calls.count() === 1);
+        await until(() => vi.mocked(run).mock.calls.length === 1);
         await flush(50);
         expect(run).toHaveBeenCalledTimes(1);
         expect(order).toEqual(['result', 'run']);
@@ -221,19 +231,27 @@ describe('MnTourService', () => {
 
       it('sits between the body and the next-tour block, which still works', async () => {
         const ref = service.start(
-          opts({ startAt: 2, nextTour: { title: 'Baan reserveren' }, finalLink: { label: 'Help', run: () => undefined } }),
+          opts({
+            startAt: 2,
+            nextTour: { title: 'Baan reserveren' },
+            finalLink: { label: 'Help', run: () => undefined },
+          }),
         );
         await until(() => title() === 'Stap C');
         const body = document.getElementById(card()!.getAttribute('aria-describedby')!)!;
         const next = card()!.querySelector('.mn-tour-next')!;
-        expect(body.compareDocumentPosition(link()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(link()!.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(
+          body.compareDocumentPosition(link()!) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(
+          link()!.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
         button('Start volgende')!.click();
         expect(await ref.result).toEqual({ status: 'completed', step: 2, startNext: true });
       });
 
       it('is a normal button in the tab order, so Enter on it is its own click', async () => {
-        const run = jasmine.createSpy('run');
+        const run = vi.fn().mockName('run');
         const ref = service.start(opts({ startAt: 2, finalLink: { label: 'Help', run } }));
         await until(() => title() === 'Stap C');
         expect(link()!.tagName).toBe('BUTTON');
@@ -276,8 +294,11 @@ describe('MnTourService', () => {
     });
 
     it('ends as closed through the ref, running the open step`s after()', async () => {
-      const after = jasmine.createSpy('after');
-      const ref = service.start({ ...opts(), steps: [{ target: 'a', title: 'A', body: '', after }, ...steps()] });
+      const after = vi.fn().mockName('after');
+      const ref = service.start({
+        ...opts(),
+        steps: [{ target: 'a', title: 'A', body: '', after }, ...steps()],
+      });
       await until(() => title() === 'A');
       ref.close();
       expect(await ref.result).toEqual({ status: 'closed', step: 0 });
@@ -293,7 +314,7 @@ describe('MnTourService', () => {
     });
 
     it('skips a step whose target never appears, and leaves it out of the dots', async () => {
-      const missing = jasmine.createSpy('onStepMissing');
+      const missing = vi.fn().mockName('onStepMissing');
       const ref = service.start({
         ...opts(),
         steps: [steps()[0], { target: 'nope', title: 'Weg', body: '' }, steps()[2]],
@@ -303,7 +324,11 @@ describe('MnTourService', () => {
       button('Volgende')!.click();
       await until(() => title() === 'Stap C');
       expect(ref.step()).toBe(2);
-      expect(missing).toHaveBeenCalledWith(1, jasmine.objectContaining({ target: 'nope' }), 'target-not-found');
+      expect(missing).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ target: 'nope' }),
+        'target-not-found',
+      );
       expect(card()!.querySelectorAll('.mn-tour-dot').length).toBe(2);
       expect(card()!.querySelector('.sr-only')?.textContent).toBe('Stap 2 van 2');
 
@@ -324,7 +349,10 @@ describe('MnTourService', () => {
     });
 
     it('ends as completed when every remaining step is missing', async () => {
-      const ref = service.start({ ...opts(), steps: [steps()[0], { target: 'nope', title: 'Weg', body: '' }] });
+      const ref = service.start({
+        ...opts(),
+        steps: [steps()[0], { target: 'nope', title: 'Weg', body: '' }],
+      });
       await until(() => title() === 'Stap A');
       button('Volgende')!.click();
       expect(await ref.result).toEqual({ status: 'completed', step: 0, startNext: false });
@@ -357,7 +385,7 @@ describe('MnTourService', () => {
     });
 
     it('skips a step whose before() throws', async () => {
-      const missing = jasmine.createSpy('onStepMissing');
+      const missing = vi.fn().mockName('onStepMissing');
       service.start({
         ...opts(),
         steps: [
@@ -374,7 +402,7 @@ describe('MnTourService', () => {
         onStepMissing: missing,
       });
       await until(() => title() === 'Stap B');
-      expect(missing).toHaveBeenCalledWith(0, jasmine.any(Object), 'before-failed');
+      expect(missing).toHaveBeenCalledWith(0, expect.any(Object), 'before-failed');
     });
 
     it('shows a step without a target centred, with the whole page dimmed', async () => {
@@ -428,20 +456,32 @@ describe('MnTourService', () => {
       last.focus();
       press('Tab', last);
       expect(document.activeElement).toBe(first);
-      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+      first.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Tab',
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
       expect(document.activeElement).toBe(last);
 
       // Focus that escaped (e.g. by a click elsewhere) is pulled back in on the next Tab.
       outside.focus();
       press('Tab', outside);
-      expect(card()!.contains(document.activeElement)).toBeTrue();
+      expect(card()!.contains(document.activeElement)).toBe(true);
     });
 
     it('leaves Tab alone for the corner offer', async () => {
-      service.offer({ placement: 'corner', title: 'T', body: 'B', labels: { dismiss: 'Niet nu', accept: 'Start' } });
+      service.offer({
+        placement: 'corner',
+        title: 'T',
+        body: 'B',
+        labels: { dismiss: 'Niet nu', accept: 'Start' },
+      });
       const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
       document.body.dispatchEvent(event);
-      expect(event.defaultPrevented).toBeFalse();
+      expect(event.defaultPrevented).toBe(false);
     });
 
     it('blocks clicks on the page while it runs', async () => {
@@ -481,7 +521,9 @@ describe('MnTourService', () => {
       await until(() => title() === 'Stap B');
       expect(hole()!.classList).not.toContain('is-gliding');
       expect(hole()!.classList).toContain('is-visible');
-      expect(document.body.querySelector('.mn-tour-root')!.classList).not.toContain('mn-tour-reduced');
+      expect(document.body.querySelector('.mn-tour-root')!.classList).not.toContain(
+        'mn-tour-reduced',
+      );
     });
 
     it('crossfades the content: hidden while the step changes, shown after', async () => {
@@ -496,7 +538,11 @@ describe('MnTourService', () => {
   });
 
   describe('an offer', () => {
-    const offer = { title: 'Rondleiding: wedstrijden', body: '7 stappen', labels: { dismiss: 'Niet nu', accept: 'Start' } };
+    const offer = {
+      title: 'Rondleiding: wedstrijden',
+      body: '7 stappen',
+      labels: { dismiss: 'Niet nu', accept: 'Start' },
+    };
 
     it('sits in the corner without dimming or blocking the page, and does not take focus', async () => {
       const outside = document.createElement('button');
@@ -509,7 +555,7 @@ describe('MnTourService', () => {
       expect(document.body.querySelector('.mn-tour-root')!.classList).toContain('mn-tour-passive');
       expect(document.body.querySelector('.mn-tour-blocker')).toBeNull();
       expect(document.body.querySelector('.mn-tour-dim')!.classList).not.toContain('is-visible');
-      expect(card()!.hasAttribute('aria-modal')).toBeFalse();
+      expect(card()!.hasAttribute('aria-modal')).toBe(false);
       expect(document.activeElement).toBe(outside);
       expect(card()!.querySelector('.mn-tour-skip')).toBeNull();
       expect(card()!.querySelector('.mn-tour-dot')).toBeNull();
@@ -527,7 +573,7 @@ describe('MnTourService', () => {
       const ref = service.offer({ ...offer, placement: 'centred' });
       expect(card()!.classList).toContain('mn-tour-card--centred');
       expect(document.body.querySelector('.mn-tour-dim')!.classList).toContain('is-visible');
-      expect(card()!.contains(document.activeElement)).toBeTrue();
+      expect(card()!.contains(document.activeElement)).toBe(true);
       press('Escape');
       expect(await ref.result).toEqual({ status: 'dismissed' });
     });

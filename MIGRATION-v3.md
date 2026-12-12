@@ -304,6 +304,20 @@ their values through `ComponentRef.setInput()` for every declared input, so `inp
 
 Keys that are not declared inputs are still assigned as plain properties, as before.
 
+
+### 2.4 `onCancel` runs for every modal kind (behaviour change)
+
+v2 only called `onCancel` from a wizard (Back on the first step, or browser Back). It now runs from
+`MnModalRef.dismiss()`, so form, confirmation and custom modals call it too: once, with the reason
+(cancel button, backdrop, Escape, programmatic), before `afterClosed$` emits. It is still not called
+when the modal completes. A handler written for a wizard only needs no change.
+
+### 2.5 Form modals wait for async validators (fix)
+
+Submit (and Enter) stay disabled while an async validator is pending, so `onSubmit` never sees a
+value whose check has not finished. When the check settles the footer re-renders, and a confirmation
+that embeds a form re-enables its Confirm button.
+
 ---
 
 ## 3. Button, badge, skeleton, card, icon, icon chip, breadcrumbs (breaking only for code that sets `data` from TypeScript)

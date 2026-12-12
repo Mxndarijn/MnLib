@@ -2,10 +2,19 @@ import { Component, computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { MnCollectionState, MnCollectionStore, MnLanguageService, MnTable, TableDataSource } from 'mn-angular-lib';
+import {
+  MnCollectionState,
+  MnCollectionStore,
+  MnLanguageService,
+  MnTable,
+  TableDataSource,
+} from 'mn-angular-lib';
 
 /** A plain row with an `id`, so the default `getID` applies. */
-type Row = { id: number; name: string };
+type Row = {
+  id: number;
+  name: string;
+};
 
 /** Hosts a table on a data source the test swaps in, the way a zoneless app does. */
 @Component({
@@ -31,7 +40,9 @@ describe('MnTable data source', () => {
   let fixture: ComponentFixture<HostComponent>;
 
   /** Columns every source in this spec shares. */
-  const columns: TableDataSource<Row>['columns'] = [{ key: 'name', header: 'Name', cell: (row) => row.name }];
+  const columns: TableDataSource<Row>['columns'] = [
+    { key: 'name', header: 'Name', cell: (row) => row.name },
+  ];
 
   /**
    * Renders the table on a source.
@@ -49,8 +60,11 @@ describe('MnTable data source', () => {
 
   /** @returns The button whose text is `label`, or null. */
   function button(label: string): HTMLButtonElement | null {
-    return (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[])
-      .find((b) => b.textContent?.trim() === label) ?? null;
+    return (
+      (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[]).find(
+        (b) => b.textContent?.trim() === label,
+      ) ?? null
+    );
   }
 
   /** Taps "Load more" and waits for the rows it adds. */
@@ -205,18 +219,22 @@ describe('MnTable data source', () => {
   });
 
   it('reports rows without an id once in dev mode', async () => {
-    const errors = spyOn(console, 'error');
+    const errors = vi.spyOn(console, 'error').mockReturnValue(undefined);
     await render({
       rows: signal([{ name: 'Ada' } as Row, { name: 'Grace' } as Row]),
       canSearch: false,
       columns,
     });
-    const reports = errors.calls.allArgs().filter(([message]) => String(message).includes("has no 'id'"));
+    const reports = vi
+      .mocked(errors)
+      .mock.calls.filter(([message]) => String(message).includes("has no 'id'"));
     expect(reports.length).toBe(1);
   });
 
   it('translates column headers and filter placeholders without writing into the columns', async () => {
-    TestBed.inject(MnLanguageService).registerTranslations('en', { x: { name: 'Full name', any: 'Anyone' } });
+    TestBed.inject(MnLanguageService).registerTranslations('en', {
+      x: { name: 'Full name', any: 'Anyone' },
+    });
     const column: TableDataSource<Row>['columns'][number] = {
       key: 'name',
       headerKey: 'x.name',
@@ -227,7 +245,11 @@ describe('MnTable data source', () => {
     await render({ rows: signal([{ id: 1, name: 'Ada' }]), canSearch: false, columns: [column] });
 
     expect(fixture.nativeElement.querySelector('thead')?.textContent).toContain('Full name');
-    expect(fixture.nativeElement.querySelector('#mn-table-filter-inline-name')?.getAttribute('placeholder')).toBe('Anyone');
+    expect(
+      fixture.nativeElement
+        .querySelector('#mn-table-filter-inline-name')
+        ?.getAttribute('placeholder'),
+    ).toBe('Anyone');
     expect(column.header).toBeUndefined();
     expect(column.filterPlaceholder).toBeUndefined();
   });

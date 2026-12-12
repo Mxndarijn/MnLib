@@ -6,7 +6,11 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ColumnSortType, MnCollectionState, MnTable, TableDataSource } from 'mn-angular-lib';
 
 /** Minimal row for the toolbar-wrap layout check. */
-type Row = { id: string; name: string; status: string };
+type Row = {
+  id: string;
+  name: string;
+  status: string;
+};
 
 /**
  * Hosts mn-table at ~600px with a non-wrapping left toolbar label beside search +
@@ -29,7 +33,8 @@ type Row = { id: string; name: string; status: string };
 class HostComponent {
   readonly width = signal(600);
   readonly dataSource = signal<TableDataSource<Row> | null>(null);
-  @ViewChild('left', { static: true }) left!: TemplateRef<unknown>;
+  @ViewChild('left', { static: true })
+  left!: TemplateRef<unknown>;
 }
 
 describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
@@ -43,7 +48,10 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
     fixture = TestBed.createComponent(HostComponent);
   });
 
-  async function render(width = 600): Promise<{ host: HTMLElement; toolbar: HTMLElement }> {
+  async function render(width = 600): Promise<{
+    host: HTMLElement;
+    toolbar: HTMLElement;
+  }> {
     const hostCmp = fixture.componentInstance;
     hostCmp.width.set(width);
     hostCmp.dataSource.set({
@@ -92,7 +100,7 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
   it('wraps the toolbar at 600px so search + Filters never force horizontal scroll', async () => {
     const { host, toolbar } = await render(600);
 
-    expect(toolbar).withContext('toolbar should render').toBeTruthy();
+    expect(toolbar, 'toolbar should render').toBeTruthy();
     expect(toolbar.querySelector('input[type="search"]')).not.toBeNull();
     expect(toolbar.querySelector('button[aria-controls="mn-table-filters-panel"]')).not.toBeNull();
     expect(toolbar.textContent).toContain('Announcements list heading');
@@ -101,8 +109,9 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
     expect(toolbar.className.split(/\s+/)).toContain('flex-wrap');
     expect(toolbar.className.split(/\s+/)).toContain('min-w-0');
 
-    expect(host.scrollWidth)
-      .withContext(`host overflowed: scroll=${host.scrollWidth} client=${host.clientWidth}`)
-      .toBeLessThanOrEqual(host.clientWidth + 1);
+    expect(
+      host.scrollWidth,
+      `host overflowed: scroll=${host.scrollWidth} client=${host.clientWidth}`,
+    ).toBeLessThanOrEqual(host.clientWidth + 1);
   });
 });

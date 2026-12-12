@@ -1,14 +1,18 @@
-import {TestBed} from '@angular/core/testing';
-import {MnModalShellComponent} from './mn-modal-shell.component';
-import {ModalBuilder} from 'mn-angular-lib';
-import {MnModalRef} from 'mn-angular-lib';
-import {CloseMode, ModalConfig} from 'mn-angular-lib';
-import {MN_HAPTICS, MnHapticsHandler} from 'mn-angular-lib';
+import type { Mock, MockedObject } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { MnModalShellComponent } from './mn-modal-shell.component';
+import { ModalBuilder } from 'mn-angular-lib';
+import { MnModalRef } from 'mn-angular-lib';
+import { CloseMode, ModalConfig } from 'mn-angular-lib';
+import { MN_HAPTICS, MnHapticsHandler } from 'mn-angular-lib';
 
 /** Builds a minimal confirmation config, cast to the shell's erased TResult (as the
  *  real MnModalService.open does via its generic signature). */
 function confirmationConfig(): ModalConfig {
-  return ModalBuilder.confirmation<boolean>().title('T').message('M').build() as unknown as ModalConfig;
+  return ModalBuilder.confirmation<boolean>()
+    .title('T')
+    .message('M')
+    .build() as unknown as ModalConfig;
 }
 
 /**
@@ -21,19 +25,21 @@ function confirmationConfig(): ModalConfig {
  */
 describe('MnModalShellComponent sheet dismissal', () => {
   let comp: MnModalShellComponent;
-  let haptics: jasmine.SpyObj<MnHapticsHandler>;
-  let dismiss: jasmine.Spy;
+  let haptics: MockedObject<MnHapticsHandler>;
+  let dismiss: Mock;
 
   beforeEach(() => {
-    haptics = jasmine.createSpyObj<MnHapticsHandler>('haptics', ['impact']);
+    haptics = {
+      impact: vi.fn().mockName('haptics.impact'),
+    };
     TestBed.configureTestingModule({
-      providers: [{provide: MN_HAPTICS, useValue: haptics}],
+      providers: [{ provide: MN_HAPTICS, useValue: haptics }],
     });
     const fixture = TestBed.createComponent(MnModalShellComponent);
     comp = fixture.componentInstance;
     comp.config = confirmationConfig();
-    dismiss = jasmine.createSpy('dismiss');
-    comp.modalRef = {dismiss} as unknown as MnModalRef;
+    dismiss = vi.fn().mockName('dismiss');
+    comp.modalRef = { dismiss } as unknown as MnModalRef;
   });
 
   it('onSheetDismiss dismisses the modal with a confirming haptic', () => {
@@ -44,23 +50,27 @@ describe('MnModalShellComponent sheet dismissal', () => {
   });
 
   it('lets a normal modal be swiped away', async () => {
-    expect(await comp.sheetDismissGuard()).toBeTrue();
+    expect(await comp.sheetDismissGuard()).toBe(true);
   });
 
   it('blocks a swipe on a DISABLED modal', async () => {
-    comp.config = {...confirmationConfig(), closeMode: CloseMode.DISABLED} as ModalConfig;
-    expect(await comp.sheetDismissGuard()).toBeFalse();
+    comp.config = { ...confirmationConfig(), closeMode: CloseMode.DISABLED } as ModalConfig;
+    expect(await comp.sheetDismissGuard()).toBe(false);
   });
 
   it('defers a swipe to the close guard when GUARDED', async () => {
-    const closeGuard = jasmine.createSpy('closeGuard').and.returnValue(Promise.resolve(false));
-    comp.config = {...confirmationConfig(), closeMode: CloseMode.GUARDED, closeGuard} as ModalConfig;
+    const closeGuard = vi.fn().mockName('closeGuard').mockResolvedValue(false);
+    comp.config = {
+      ...confirmationConfig(),
+      closeMode: CloseMode.GUARDED,
+      closeGuard,
+    } as ModalConfig;
 
-    expect(await comp.sheetDismissGuard()).toBeFalse();
+    expect(await comp.sheetDismissGuard()).toBe(false);
     expect(closeGuard).toHaveBeenCalledTimes(1);
 
-    closeGuard.and.returnValue(Promise.resolve(true));
-    expect(await comp.sheetDismissGuard()).toBeTrue();
+    closeGuard.mockResolvedValue(true);
+    expect(await comp.sheetDismissGuard()).toBe(true);
   });
 
   it('does not emit any haptic merely on opening (only dismissal ticks)', () => {
@@ -75,15 +85,15 @@ describe('MnModalShellComponent sheet dismissal', () => {
  */
 describe('MnModalShellComponent sheet dismissal without a haptics handler', () => {
   let comp: MnModalShellComponent;
-  let dismiss: jasmine.Spy;
+  let dismiss: Mock;
 
   beforeEach(() => {
     TestBed.configureTestingModule({});
     const fixture = TestBed.createComponent(MnModalShellComponent);
     comp = fixture.componentInstance;
     comp.config = confirmationConfig();
-    dismiss = jasmine.createSpy('dismiss');
-    comp.modalRef = {dismiss} as unknown as MnModalRef;
+    dismiss = vi.fn().mockName('dismiss');
+    comp.modalRef = { dismiss } as unknown as MnModalRef;
   });
 
   it('still dismisses on a sheet dismissal and does not throw', () => {

@@ -8,7 +8,10 @@ import { MnCollectionState } from '../mn-collection';
 import { MnLanguageService } from 'mn-angular-lib/core';
 
 /** One row of test data. */
-type Row = { id: string; name: string };
+type Row = {
+  id: string;
+  name: string;
+};
 
 /**
  * Host that supplies the list with an item template plus the three toolbar
@@ -30,10 +33,14 @@ type Row = { id: string; name: string };
   `,
 })
 class HostComponent {
-  @ViewChild('item', { static: true }) item!: TemplateRef<unknown>;
-  @ViewChild('left', { static: true }) left!: TemplateRef<unknown>;
-  @ViewChild('right', { static: true }) right!: TemplateRef<unknown>;
-  @ViewChild('legacy', { static: true }) legacy!: TemplateRef<unknown>;
+  @ViewChild('item', { static: true })
+  item!: TemplateRef<unknown>;
+  @ViewChild('left', { static: true })
+  left!: TemplateRef<unknown>;
+  @ViewChild('right', { static: true })
+  right!: TemplateRef<unknown>;
+  @ViewChild('legacy', { static: true })
+  legacy!: TemplateRef<unknown>;
 
   readonly dataSource = signal<ListDataSource<Row> | undefined>(undefined);
 }
@@ -112,10 +119,12 @@ describe('MnList toolbar slots', () => {
   });
 
   it('prefers toolbarRightTemplate over the deprecated toolbarTemplate', async () => {
-    host.dataSource.set(makeDataSource({
-      toolbarRightTemplate: host.right,
-      toolbarTemplate: host.legacy,
-    }));
+    host.dataSource.set(
+      makeDataSource({
+        toolbarRightTemplate: host.right,
+        toolbarTemplate: host.legacy,
+      }),
+    );
     await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
@@ -124,10 +133,12 @@ describe('MnList toolbar slots', () => {
   });
 
   it('renders both slots at once', async () => {
-    host.dataSource.set(makeDataSource({
-      toolbarLeftTemplate: host.left,
-      toolbarRightTemplate: host.right,
-    }));
+    host.dataSource.set(
+      makeDataSource({
+        toolbarLeftTemplate: host.left,
+        toolbarRightTemplate: host.right,
+      }),
+    );
     await fixture.whenStable();
 
     const el: HTMLElement = fixture.nativeElement;
@@ -155,10 +166,9 @@ describe('MnList select-all label', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-        imports: [HostComponent],
-        providers: [{ provide: HttpClient, useValue: {} }],
-      })
-      .compileComponents();
+      imports: [HostComponent],
+      providers: [{ provide: HttpClient, useValue: {} }],
+    }).compileComponents();
     fixture = TestBed.createComponent(HostComponent);
     host = fixture.componentInstance;
   });
@@ -187,7 +197,9 @@ describe('MnList select-all label', () => {
   });
 
   it('uses mnCollection.selectAll once the app defines it', async () => {
-    TestBed.inject(MnLanguageService).registerTranslations('en', { mnCollection: { selectAll: 'Alles selecteren' } });
+    TestBed.inject(MnLanguageService).registerTranslations('en', {
+      mnCollection: { selectAll: 'Alles selecteren' },
+    });
     host.dataSource.set(multiSelectSource());
     await fixture.whenStable();
 
@@ -294,7 +306,7 @@ describe('MnList (keyboard activation)', () => {
     const space = press(items()[0], ' ');
 
     expect(clicked.map((row) => row.name)).toEqual(['Alpha', 'Alpha']);
-    expect(space.defaultPrevented).toBeTrue();
+    expect(space.defaultPrevented).toBe(true);
   });
 
   it('leaves other keys and keys pressed inside the item alone', async () => {
@@ -303,7 +315,7 @@ describe('MnList (keyboard activation)', () => {
     const event = press(inner, ' ');
 
     expect(clicked).toEqual([]);
-    expect(event.defaultPrevented).toBeFalse();
+    expect(event.defaultPrevented).toBe(false);
   });
 
   /**

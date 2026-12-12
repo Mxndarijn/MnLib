@@ -1,9 +1,9 @@
-import {Component, signal} from '@angular/core';
-import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {BehaviorSubject} from 'rxjs';
+import { Component, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { BehaviorSubject } from 'rxjs';
 
-import {MnDateSelectorBar} from 'mn-angular-lib';
-import {MnLanguageService} from 'mn-angular-lib/core';
+import { MnDateSelectorBar } from 'mn-angular-lib';
+import { MnLanguageService } from 'mn-angular-lib/core';
 
 /** Minimal stub of MnLanguageService so the component needs no HttpClient. */
 class LanguageStub {
@@ -20,7 +20,10 @@ class LanguageStub {
   imports: [MnDateSelectorBar],
   template: `
     <div [style.width.px]="width()">
-      <mn-date-selector-bar [selectedDate]="selected()" (dateSelected)="onSelected($event)"></mn-date-selector-bar>
+      <mn-date-selector-bar
+        [selectedDate]="selected()"
+        (dateSelected)="onSelected($event)"
+      ></mn-date-selector-bar>
     </div>
   `,
 })
@@ -58,7 +61,12 @@ const SATURDAY_15_JUNE = new Date(2024, 5, 15);
 
 /** Spoken label of a day, as the tiles carry it. */
 function spoken(date: Date): string {
-  return date.toLocaleDateString('en-US', {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'});
+  return date.toLocaleDateString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
 }
 
 /**
@@ -118,7 +126,7 @@ describe('MnDateSelectorBar', () => {
     window.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
     await TestBed.configureTestingModule({
       imports: [HostComponent],
-      providers: [{provide: MnLanguageService, useClass: LanguageStub}],
+      providers: [{ provide: MnLanguageService, useClass: LanguageStub }],
     }).compileComponents();
   });
 
@@ -159,7 +167,9 @@ describe('MnDateSelectorBar', () => {
 
   /** The day tiles, in order. */
   function tiles(): HTMLButtonElement[] {
-    return Array.from(bar().querySelectorAll<HTMLButtonElement>('[role="group"] button[aria-pressed]'));
+    return Array.from(
+      bar().querySelectorAll<HTMLButtonElement>('[role="group"] button[aria-pressed]'),
+    );
   }
 
   /** The spoken labels of the visible days. */
@@ -169,7 +179,11 @@ describe('MnDateSelectorBar', () => {
 
   /** The spoken label of the selected day, or null when it is not on screen. */
   function selectedDay(): string | null {
-    return tiles().find((t) => t.getAttribute('aria-pressed') === 'true')?.getAttribute('aria-label') ?? null;
+    return (
+      tiles()
+        .find((t) => t.getAttribute('aria-pressed') === 'true')
+        ?.getAttribute('aria-label') ?? null
+    );
   }
 
   /** The tile in the tab order. */
@@ -200,7 +214,7 @@ describe('MnDateSelectorBar', () => {
   /** Presses a key on a tile. */
   async function press(tile: HTMLButtonElement, key: string): Promise<void> {
     tile.focus();
-    tile.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+    tile.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     await settle();
   }
 
@@ -266,8 +280,8 @@ describe('MnDateSelectorBar', () => {
       for (const width of [580, 660, 740, 820, 900, 1400]) {
         await resizeTo(width);
         const count = tiles().length;
-        expect(count).withContext(`at ${width}px`).toBeGreaterThanOrEqual(3);
-        expect(count).withContext(`at ${width}px`).toBeLessThanOrEqual(7);
+        expect(count, `at ${width}px`).toBeGreaterThanOrEqual(3);
+        expect(count, `at ${width}px`).toBeLessThanOrEqual(7);
       }
     });
 
@@ -366,7 +380,9 @@ describe('MnDateSelectorBar', () => {
 
     it('puts only the selected day in the tab order', async () => {
       await createBar(INLINE_WIDTH, SATURDAY_15_JUNE);
-      expect(tabbable().map((t) => t.getAttribute('aria-label'))).toEqual(['Saturday, June 15, 2024']);
+      expect(tabbable().map((t) => t.getAttribute('aria-label'))).toEqual([
+        'Saturday, June 15, 2024',
+      ]);
     });
   });
 
@@ -501,7 +517,7 @@ describe('MnDateSelectorBar', () => {
 
     it('sets no day apart when the strip sits inside one month', async () => {
       await createBar(INLINE_WIDTH, SATURDAY_15_JUNE);
-      expect(tiles().some((t) => t.classList.contains('ml-3'))).toBeFalse();
+      expect(tiles().some((t) => t.classList.contains('ml-3'))).toBe(false);
     });
   });
 

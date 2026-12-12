@@ -1,6 +1,6 @@
-import {ComponentFixture, TestBed} from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import {MnCollectionPagination} from './mn-collection-pagination.component';
+import { MnCollectionPagination } from './mn-collection-pagination.component';
 
 describe('MnCollectionPagination', () => {
   let fixture: ComponentFixture<MnCollectionPagination>;
@@ -16,20 +16,29 @@ describe('MnCollectionPagination', () => {
       end = total;
       start = Math.max(1, end - 2);
     }
-    return Array.from({length: end - start + 1}, (_, i) => start + i);
+    return Array.from({ length: end - start + 1 }, (_, i) => start + i);
   };
 
   /** Sets the inputs as a paginated host would, and waits for the render. */
   async function render(inputs: Record<string, unknown>): Promise<void> {
-    for (const [name, value] of Object.entries({isPaginated: true, ...inputs})) {
+    for (const [name, value] of Object.entries({ isPaginated: true, ...inputs })) {
       fixture.componentRef.setInput(name, value);
     }
     await fixture.whenStable();
   }
 
   /** Renders the strip for a position and a page count. */
-  async function at(current: number, total: number, extra: Record<string, unknown> = {}): Promise<void> {
-    await render({currentPage: current, totalPages: total, visiblePages: windowAround(current, total), ...extra});
+  async function at(
+    current: number,
+    total: number,
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    await render({
+      currentPage: current,
+      totalPages: total,
+      visiblePages: windowAround(current, total),
+      ...extra,
+    });
   }
 
   /** The rendered page slots (numbers and gaps), in order. */
@@ -40,7 +49,9 @@ describe('MnCollectionPagination', () => {
   /** Renders the strip and reads it the way the wide layout shows it: `1 … 4 5 6 … 50`. */
   async function strip(current: number, total: number): Promise<string> {
     await at(current, total);
-    return slots().map((slot) => slot.textContent?.trim()).join(' ');
+    return slots()
+      .map((slot) => slot.textContent?.trim())
+      .join(' ');
   }
 
   /** Renders the strip and reads the part left below 640px, where anchors and gaps are hidden. */
@@ -90,8 +101,8 @@ describe('MnCollectionPagination', () => {
     it('always keeps the first and last page reachable on a wide layout', async () => {
       for (const current of [1, 2, 7, 42, 99, 100]) {
         const pages = (await strip(current, 100)).split(' ');
-        expect(pages[0]).withContext(`page ${current}`).toBe('1');
-        expect(pages.at(-1)).withContext(`page ${current}`).toBe('100');
+        expect(pages[0], `page ${current}`).toBe('1');
+        expect(pages.at(-1), `page ${current}`).toBe('100');
       }
     });
 
@@ -112,7 +123,7 @@ describe('MnCollectionPagination', () => {
     });
 
     it('renders no numbers when the host supplies no window', async () => {
-      await render({totalPages: 5, visiblePages: []});
+      await render({ totalPages: 5, visiblePages: [] });
       expect(slots().length).toBe(0);
     });
 
@@ -122,8 +133,12 @@ describe('MnCollectionPagination', () => {
       await at(5, 50);
 
       expect(text('[aria-current="page"]')).toBe('5');
-      (fixture.nativeElement.querySelector('button[aria-label="Next page"]') as HTMLButtonElement).click();
-      (fixture.nativeElement.querySelector('button[aria-label="Page 50"]') as HTMLButtonElement).click();
+      (
+        fixture.nativeElement.querySelector('button[aria-label="Next page"]') as HTMLButtonElement
+      ).click();
+      (
+        fixture.nativeElement.querySelector('button[aria-label="Page 50"]') as HTMLButtonElement
+      ).click();
       expect(pages).toEqual([6, 50]);
     });
   });
@@ -142,24 +157,28 @@ describe('MnCollectionPagination', () => {
     });
 
     it('fills placeholders in a caller-supplied label', async () => {
-      await at(3, 9, {labels: {pageIndicator: 'Pagina {{current}} van {{total}}'}});
+      await at(3, 9, { labels: { pageIndicator: 'Pagina {{current}} van {{total}}' } });
       expect(text('[aria-live="polite"]')).toBe('Pagina 3 van 9');
     });
   });
 
   describe('item range', () => {
     it('clamps the end of the range to the item count', async () => {
-      await at(2, 2, {pageSize: 10, totalItemCount: 18});
+      await at(2, 2, { pageSize: 10, totalItemCount: 18 });
       expect(text('span.mr-2')).toBe('11–18 of 18');
     });
 
     it('reports a zero range when there are no items', async () => {
-      await at(1, 1, {pageSize: 10, totalItemCount: 0, isServerPaginated: true});
+      await at(1, 1, { pageSize: 10, totalItemCount: 0, isServerPaginated: true });
       expect(text('span.mr-2')).toBe('0–0 of 0');
     });
 
     it('fills placeholders in a caller-supplied label', async () => {
-      await at(1, 4, {pageSize: 5, totalItemCount: 20, labels: {itemRange: '{{start}} tot {{end}} van {{total}}'}});
+      await at(1, 4, {
+        pageSize: 5,
+        totalItemCount: 20,
+        labels: { itemRange: '{{start}} tot {{end}} van {{total}}' },
+      });
       expect(text('span.mr-2')).toBe('1 tot 5 van 20');
     });
   });
@@ -171,15 +190,17 @@ describe('MnCollectionPagination', () => {
    * instead of turning the page.
    */
   it('declares every control as type="button" so paging cannot submit a form', async () => {
-    await at(1, 5, {totalItemCount: 50, showLoadMore: true});
+    await at(1, 5, { totalItemCount: 50, showLoadMore: true });
 
-    const buttons: HTMLButtonElement[] =
-      Array.from(fixture.nativeElement.querySelectorAll('button'));
+    const buttons: HTMLButtonElement[] = Array.from(
+      fixture.nativeElement.querySelectorAll('button'),
+    );
     expect(buttons.length).toBeGreaterThan(0);
     for (const button of buttons) {
-      expect(button.type)
-        .withContext(`"${button.getAttribute('aria-label') ?? button.textContent?.trim()}" must not submit`)
-        .toBe('button');
+      expect(
+        button.type,
+        `"${button.getAttribute('aria-label') ?? button.textContent?.trim()}" must not submit`,
+      ).toBe('button');
     }
   });
 });

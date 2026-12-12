@@ -110,7 +110,7 @@ describe('MnButton', () => {
     const cls = button().className;
     expect(cls).not.toContain('transition-all');
     const transition = cls.split(' ').find((c) => c.startsWith('transition-['));
-    expect(transition).withContext('an explicit property list').toBeDefined();
+    expect(transition, 'an explicit property list').toBeDefined();
     expect(transition).not.toContain('outline');
   });
 });

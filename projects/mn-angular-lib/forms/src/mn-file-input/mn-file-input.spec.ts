@@ -103,7 +103,10 @@ describe('MnFileInput', () => {
    * @param dt - What the drag carries.
    * @returns The dispatched event.
    */
-  async function drag(type: string, dt = transfer([mockFile('x.png', 1, 'image/png')])): Promise<DragEvent> {
+  async function drag(
+    type: string,
+    dt = transfer([mockFile('x.png', 1, 'image/png')]),
+  ): Promise<DragEvent> {
     const event = new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true });
     zone().dispatchEvent(event);
     await fixture.whenStable();
@@ -114,16 +117,16 @@ describe('MnFileInput', () => {
     await init({ id: 'f' });
     await pick([mockFile('a.pdf', 10)]);
 
-    expect(value() instanceof File).toBeTrue();
+    expect(value() instanceof File).toBe(true);
     expect(names()).toEqual(['a.pdf']);
-    expect(host.control.touched).toBeTrue();
+    expect(host.control.touched).toBe(true);
   });
 
   it('keeps only the last file when several are picked in single mode', async () => {
     await init({ id: 'f' });
     await pick([mockFile('a.pdf', 10), mockFile('b.pdf', 10)]);
 
-    expect(value() instanceof File).toBeTrue();
+    expect(value() instanceof File).toBe(true);
     expect(names()).toEqual(['b.pdf']);
   });
 
@@ -132,7 +135,7 @@ describe('MnFileInput', () => {
     await pick([mockFile('a.pdf', 10)]);
     await pick([mockFile('b.pdf', 10)]);
 
-    expect(Array.isArray(value())).toBeTrue();
+    expect(Array.isArray(value())).toBe(true);
     expect(names()).toEqual(['a.pdf', 'b.pdf']);
   });
 
@@ -214,10 +217,10 @@ describe('MnFileInput', () => {
   it('arms the release-to-drop state on drag enter and disarms it on leave', async () => {
     await init({ id: 'f' });
     await drag('dragenter');
-    expect(armed()).toBeTrue();
+    expect(armed()).toBe(true);
 
     await drag('dragleave');
-    expect(armed()).toBeFalse();
+    expect(armed()).toBe(false);
   });
 
   it('stays armed while the drag crosses child elements of the dropzone', async () => {
@@ -226,7 +229,7 @@ describe('MnFileInput', () => {
     await drag('dragenter');
     await drag('dragleave');
 
-    expect(armed()).toBeTrue();
+    expect(armed()).toBe(true);
   });
 
   it('claims dragover as a copy so the browser fires a drop', async () => {
@@ -235,8 +238,8 @@ describe('MnFileInput', () => {
 
     // A prevented dragover is what makes the browser fire a drop. (The `copy` drop effect the
     // component also sets cannot be read back here: a synthetic DataTransfer keeps `none`.)
-    expect(event.defaultPrevented).toBeTrue();
-    expect(armed()).toBeTrue();
+    expect(event.defaultPrevented).toBe(true);
+    expect(armed()).toBe(true);
   });
 
   it('accepts dropped files and disarms the release-to-drop state', async () => {
@@ -245,7 +248,7 @@ describe('MnFileInput', () => {
     await drag('drop', transfer([mockFile('a.pdf', 10), mockFile('b.pdf', 10)]));
 
     expect(names()).toEqual(['a.pdf', 'b.pdf']);
-    expect(armed()).toBeFalse();
+    expect(armed()).toBe(false);
   });
 
   it('validates dropped files against accept, like the picker does', async () => {
@@ -259,17 +262,17 @@ describe('MnFileInput', () => {
   it('ignores drags that carry something other than files', async () => {
     await init({ id: 'f' });
     await drag('dragenter', transfer(null));
-    expect(armed()).toBeFalse();
+    expect(armed()).toBe(false);
 
     await drag('drop', transfer(null));
-    expect(host.control.pristine).withContext('nothing reached the form').toBeTrue();
+    expect(host.control.pristine, 'nothing reached the form').toBe(true);
   });
 
   for (const displayMode of ['thumbnail', 'list'] as const) {
     it(`accepts drops in ${displayMode} mode too`, async () => {
       await init({ id: 'f', displayMode, multiple: true });
       await drag('dragenter');
-      expect(armed()).withContext('arms the release-to-drop state').toBeTrue();
+      expect(armed(), 'arms the release-to-drop state').toBe(true);
 
       await drag('drop', transfer([mockFile('a.pdf', 10)]));
       expect(names()).toEqual(['a.pdf']);
@@ -279,19 +282,19 @@ describe('MnFileInput', () => {
   it('ignores drags in compact mode, which has no drop target', async () => {
     await init({ id: 'f', displayMode: 'compact' });
     await drag('dragenter');
-    expect(armed()).toBeFalse();
+    expect(armed()).toBe(false);
 
     await drag('drop', transfer([mockFile('a.pdf', 10)]));
-    expect(host.control.pristine).withContext('nothing reached the form').toBeTrue();
+    expect(host.control.pristine, 'nothing reached the form').toBe(true);
   });
 
   it('ignores drops on a disabled control', async () => {
     await init({ id: 'f', disabled: true });
     await drag('dragenter');
-    expect(armed()).toBeFalse();
+    expect(armed()).toBe(false);
 
     await drag('drop', transfer([mockFile('a.pdf', 10)]));
-    expect(host.control.pristine).withContext('nothing reached the form').toBeTrue();
+    expect(host.control.pristine, 'nothing reached the form').toBe(true);
   });
 
   it('lists a File (single) or an array (multiple) the form writes in, and clears on null', async () => {

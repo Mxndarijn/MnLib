@@ -21,11 +21,17 @@ describe('StepBuilder', () => {
   });
 
   it('carries every step option into the built step', () => {
-    const formValidator: FormValidator<{ a: unknown; b: unknown }> = (form) => form.a !== form.b ? { b: 'Mismatch' } : null;
+    const formValidator: FormValidator<{
+      a: unknown;
+      b: unknown;
+    }> = (form) => (form.a !== form.b ? { b: 'Mismatch' } : null);
     const guard = { canEnter: () => true, canExit: () => false };
     const validator = { validate: () => ({ status: ValidationStatus.VALID }) };
     const visible = () => true;
-    const step = new StepBuilder<{ a: unknown; b: unknown }>('s1', 'S')
+    const step = new StepBuilder<{
+      a: unknown;
+      b: unknown;
+    }>('s1', 'S')
       .state(StepState.ACTIVE)
       .field({ kind: FieldKind.TEXT, key: 'a', label: 'A' })
       .formValidators([formValidator])
@@ -47,7 +53,7 @@ describe('StepBuilder', () => {
     expect(step.visible).toBe(visible);
     expect(step.nextLabel).toBe('Forward');
     expect(step.backLabel).toBe('Go Back');
-    expect(step.hideBack).toBeTrue();
+    expect(step.hideBack).toBe(true);
   });
 
   it('gives a group passed as an object one row per field, and adds its fields to the flat list', () => {
@@ -67,7 +73,9 @@ describe('StepBuilder', () => {
   });
 
   it('keeps the explicit rows and visibility of a group passed as an object', () => {
-    const visibleFn: FieldVisibilityCondition<{ showGroup: boolean }> = (form) => form.showGroup === true;
+    const visibleFn: FieldVisibilityCondition<{
+      showGroup: boolean;
+    }> = (form) => form.showGroup === true;
     const step = new StepBuilder('s1', 'S')
       .fieldGroup({
         title: 'Info',
@@ -76,10 +84,13 @@ describe('StepBuilder', () => {
           { kind: FieldKind.TEXT, key: 'b', label: 'B' },
         ],
         rows: [
-          { columns: 2, fields: [
-            { field: { kind: FieldKind.TEXT, key: 'a', label: 'A' }, span: 1 },
-            { field: { kind: FieldKind.TEXT, key: 'b', label: 'B' }, span: 1 },
-          ]},
+          {
+            columns: 2,
+            fields: [
+              { field: { kind: FieldKind.TEXT, key: 'a', label: 'A' }, span: 1 },
+              { field: { kind: FieldKind.TEXT, key: 'b', label: 'B' }, span: 1 },
+            ],
+          },
         ],
         visible: visibleFn,
       })

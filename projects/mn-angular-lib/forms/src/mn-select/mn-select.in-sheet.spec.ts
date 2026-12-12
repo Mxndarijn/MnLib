@@ -21,7 +21,7 @@ describe('mn-select and mn-multi-select inside a sheet', () => {
 
   beforeEach(() => {
     // A phone-width viewport: every width query matches, everything else (reduced motion) does not.
-    spyOn(window, 'matchMedia').and.callFake(
+    vi.spyOn(window, 'matchMedia').mockImplementation(
       (query: string) =>
         ({
           matches: query.includes('max-width'),
@@ -46,7 +46,11 @@ describe('mn-select and mn-multi-select inside a sheet', () => {
   async function openNarrow<C>(component: Type<C>, providers: unknown[] = []): Promise<void> {
     TestBed.configureTestingModule({
       imports: [component],
-      providers: [provideHttpClient(withXhr()), provideHttpClientTesting(), ...(providers as never[])],
+      providers: [
+        provideHttpClient(withXhr()),
+        provideHttpClientTesting(),
+        ...(providers as never[]),
+      ],
     });
     const fixture = TestBed.createComponent(component);
     fixture.componentRef.setInput('props', { id: 'probe', options });

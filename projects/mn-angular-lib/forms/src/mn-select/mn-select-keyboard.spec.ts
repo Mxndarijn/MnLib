@@ -32,7 +32,12 @@ const BASE_PROPS: MnSelectProps = {
   standalone: true,
   imports: [MnSelect, FormsModule],
   template: ` <form (submit)="submitted = true; $event.preventDefault()">
-    <mn-lib-select [props]="props()" [ngModel]="value()" (ngModelChange)="value.set($event)" name="choice"></mn-lib-select>
+    <mn-lib-select
+      [props]="props()"
+      [ngModel]="value()"
+      (ngModelChange)="value.set($event)"
+      name="choice"
+    ></mn-lib-select>
   </form>`,
 })
 class HostComponent {
@@ -127,15 +132,15 @@ describe('MnSelect (keyboard)', () => {
     await press(trigger(), 'ArrowDown');
 
     expect(options().length).toBe(4);
-    expect(options().every((option) => option.getAttribute('tabindex') === null)).toBeTrue();
+    expect(options().every((option) => option.getAttribute('tabindex') === null)).toBe(true);
   });
 
   it('opens on ArrowDown with the first option active, named by aria-activedescendant', async () => {
     await build();
     const event = await press(trigger(), 'ArrowDown');
 
-    expect(event.defaultPrevented).toBeTrue();
-    expect(isOpen()).toBeTrue();
+    expect(event.defaultPrevented).toBe(true);
+    expect(isOpen()).toBe(true);
     expect(trigger().getAttribute('aria-activedescendant')).toBe('kb-select-option-0');
     expect(options()[0].id).toBe('kb-select-option-0');
   });
@@ -157,7 +162,7 @@ describe('MnSelect (keyboard)', () => {
     await press(trigger(), 'ArrowDown');
 
     await press(trigger(), 'ArrowDown');
-    expect(active()).withContext('Beta is disabled').toBe('kb-select-option-2');
+    expect(active(), 'Beta is disabled').toBe('kb-select-option-2');
     await press(trigger(), 'ArrowDown');
     await press(trigger(), 'ArrowDown');
     expect(active()).toBe('kb-select-option-3');
@@ -177,10 +182,10 @@ describe('MnSelect (keyboard)', () => {
 
     const event = await press(trigger(), 'Enter');
 
-    expect(event.defaultPrevented).toBeTrue();
+    expect(event.defaultPrevented).toBe(true);
     expect(fixture.componentInstance.value()).toBe('c');
-    expect(fixture.componentInstance.submitted).toBeFalse();
-    expect(isOpen()).toBeFalse();
+    expect(fixture.componentInstance.submitted).toBe(false);
+    expect(isOpen()).toBe(false);
     expect(trigger().getAttribute('aria-activedescendant')).toBeNull();
   });
 
@@ -199,7 +204,7 @@ describe('MnSelect (keyboard)', () => {
 
     await press(trigger(), 'Escape');
 
-    expect(isOpen()).toBeFalse();
+    expect(isOpen()).toBe(false);
     expect(fixture.componentInstance.value()).toBeNull();
   });
 
@@ -209,8 +214,8 @@ describe('MnSelect (keyboard)', () => {
 
     const event = await press(trigger(), 'Tab');
 
-    expect(isOpen()).toBeFalse();
-    expect(event.defaultPrevented).toBeFalse();
+    expect(isOpen()).toBe(false);
+    expect(event.defaultPrevented).toBe(false);
   });
 
   describe('with a search box', () => {
@@ -228,7 +233,7 @@ describe('MnSelect (keyboard)', () => {
 
       await press(search(), 'Enter');
       expect(fixture.componentInstance.value()).toBe('c');
-      expect(document.activeElement).withContext('focus returns to the trigger').toBe(trigger());
+      expect(document.activeElement, 'focus returns to the trigger').toBe(trigger());
     });
 
     it('highlights the first match while typing and leaves Space, Home and End to the text', async () => {
@@ -240,15 +245,15 @@ describe('MnSelect (keyboard)', () => {
       search().dispatchEvent(new Event('input'));
       await fixture.whenStable();
       expect(options().map((option) => option.textContent?.trim())).toEqual(['Beta', 'Delta']);
-      expect(search().getAttribute('aria-activedescendant'))
-        .withContext('Beta is disabled, so Delta')
-        .toBe('kb-select-option-1');
+      expect(search().getAttribute('aria-activedescendant'), 'Beta is disabled, so Delta').toBe(
+        'kb-select-option-1',
+      );
 
       for (const key of [' ', 'Home', 'End']) {
         const event = await press(search(), key);
-        expect(event.defaultPrevented).withContext(key).toBeFalse();
+        expect(event.defaultPrevented, key).toBe(false);
       }
-      expect(isOpen()).toBeTrue();
+      expect(isOpen()).toBe(true);
     });
   });
 });

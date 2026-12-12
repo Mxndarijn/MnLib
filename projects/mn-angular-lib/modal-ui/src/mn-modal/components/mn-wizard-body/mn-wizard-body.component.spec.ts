@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 import { Component, Input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -19,7 +20,8 @@ import {
 })
 class TestStepBodyComponent {
   /** Arbitrary input, asserted to be populated from `bodyInputs`. */
-  @Input() associationId?: string;
+  @Input()
+  associationId?: string;
 
   /** Populated automatically by the custom-body host. */
   modalRef?: MnModalRef<unknown>;
@@ -27,8 +29,8 @@ class TestStepBodyComponent {
 
 function createMockModalRef(): MnModalRef<WizardResult> {
   return {
-    close: jasmine.createSpy('close'),
-    dismiss: jasmine.createSpy('dismiss'),
+    close: vi.fn().mockName('close'),
+    dismiss: vi.fn().mockName('dismiss'),
     afterClosed$: {
       subscribe: () => {},
     },
@@ -45,7 +47,7 @@ describe('MnWizardBodyComponent', () => {
     }).compileComponents();
     // A destroyed wizard unwinds its entries with history.go; a real traversal
     // would land its popstate on the next spec's wizard.
-    spyOn(history, 'go');
+    vi.spyOn(history, 'go').mockReturnValue(undefined);
   });
 
   /** Renders the wizard for a config, as the modal shell feeds it. */
@@ -71,7 +73,9 @@ describe('MnWizardBodyComponent', () => {
 
   /** The title of the step on screen. */
   function currentStep(): string {
-    const wrappers = Array.from(root().querySelectorAll<HTMLElement>('.flex-auto.overflow-y-auto h3'));
+    const wrappers = Array.from(
+      root().querySelectorAll<HTMLElement>('.flex-auto.overflow-y-auto h3'),
+    );
     const shown = wrappers.filter((h) => (h.parentElement as HTMLElement).style.display !== 'none');
     return shown.map((h) => h.textContent!.trim()).join(',');
   }
@@ -138,7 +142,9 @@ describe('MnWizardBodyComponent', () => {
     const rendered = fixture.debugElement.query(By.directive(TestStepBodyComponent));
     expect(rendered).toBeTruthy();
     expect(root().querySelector('.test-step-body')!.textContent).toBe('assoc-42');
-    expect((rendered.componentInstance as TestStepBodyComponent).modalRef).toBe(modalRef as unknown as MnModalRef<unknown>);
+    expect((rendered.componentInstance as TestStepBodyComponent).modalRef).toBe(
+      modalRef as unknown as MnModalRef<unknown>,
+    );
   });
 
   it('renders a plain-string body as text, without a custom-body host', async () => {
@@ -198,7 +204,7 @@ describe('MnWizardBodyComponent', () => {
     it('scrolls back to the top when advancing to the next step', async () => {
       const el = await setupScrollable();
       el.scrollTop = 200;
-      expect(el.scrollTop).withContext('harness must actually be scrollable').toBeGreaterThan(0);
+      expect(el.scrollTop, 'harness must actually be scrollable').toBeGreaterThan(0);
 
       await next();
 
@@ -247,7 +253,11 @@ describe('MnWizardBodyComponent', () => {
       return { mnWizard: step, mnWizardPos: pos, mnWizardId: ownId };
     }
 
-    async function setupSteps(flow: WizardFlowMode, ids: string[], startStepId?: string): Promise<void> {
+    async function setupSteps(
+      flow: WizardFlowMode,
+      ids: string[],
+      startStepId?: string,
+    ): Promise<void> {
       allowExit = true;
       await setup({
         kind: ModalKind.WIZARD,
@@ -299,7 +309,7 @@ describe('MnWizardBodyComponent', () => {
       await next();
       await popTo(entry('one', 0));
       allowExit = false;
-      const historyBack = spyOn(history, 'back');
+      const historyBack = vi.spyOn(history, 'back').mockReturnValue(undefined);
 
       await popTo(entry('two', 1));
 
@@ -321,7 +331,7 @@ describe('MnWizardBodyComponent', () => {
 
     it('re-points its only entry, not pops it, on UI Back from a later start step', async () => {
       await setupSteps(WizardFlowMode.FREE, ['one', 'two', 'three'], 'three');
-      const historyBack = spyOn(history, 'back');
+      const historyBack = vi.spyOn(history, 'back').mockReturnValue(undefined);
 
       await back();
 
@@ -341,15 +351,17 @@ describe('MnWizardBodyComponent', () => {
     }
 
     it('unwinds its history before the completion handler runs (no dead Back after a navigate)', async () => {
-      const go = history.go as jasmine.Spy;
+      const go = history.go as Mock;
       let goCallsWhenHandled = -1;
       await setupCompleting(async () => {
-        goCallsWhenHandled = go.calls.count();
+        goCallsWhenHandled = vi.mocked(go).mock.calls.length;
       });
 
       await complete();
 
-      expect(go).toHaveBeenCalledOnceWith(-1);
+      expect(go).toHaveBeenCalledTimes(1);
+
+      expect(go).toHaveBeenCalledWith(-1);
       expect(goCallsWhenHandled).toBe(1);
       expect(modalRef.close).toHaveBeenCalled();
       // Already unwound: closing must not walk history a second time.
@@ -361,7 +373,7 @@ describe('MnWizardBodyComponent', () => {
       await setupCompleting(async () => {
         throw new Error('save failed');
       });
-      spyOn(console, 'error');
+      vi.spyOn(console, 'error').mockReturnValue(undefined);
 
       await complete();
 
@@ -388,11 +400,11 @@ describe('MnWizardBodyComponent', () => {
       expect(modalRef.dismiss).toHaveBeenCalled();
     });
 
-    it('does not walk history on destroy when the top entry is not the wizard\'s', async () => {
+    it("does not walk history on destroy when the top entry is not the wizard's", async () => {
       await setupSteps(WizardFlowMode.LINEAR, ['one', 'two']);
       await next();
       history.pushState({ host: 'elsewhere' }, '');
-      const go = history.go as jasmine.Spy;
+      const go = history.go as Mock;
 
       fixture.destroy();
 
@@ -402,7 +414,7 @@ describe('MnWizardBodyComponent', () => {
 
   describe('complete keep-open', () => {
     /** A one-step wizard completing through `handler`. */
-    async function setupOneStep(handler: { handle: jasmine.Spy }): Promise<void> {
+    async function setupOneStep(handler: { handle: Mock }): Promise<void> {
       await setup({
         kind: ModalKind.WIZARD,
         steps: [{ id: 'one', title: 'One', body: 'First step' }],
@@ -411,7 +423,7 @@ describe('MnWizardBodyComponent', () => {
     }
 
     it('closes when onComplete returns void', async () => {
-      const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve()) };
+      const handler = { handle: vi.fn().mockName('handle').mockResolvedValue(undefined) };
       await setupOneStep(handler);
 
       await complete();
@@ -421,28 +433,31 @@ describe('MnWizardBodyComponent', () => {
     });
 
     it('keeps the wizard open and Complete usable when onComplete returns false', async () => {
-      const handler = { handle: jasmine.createSpy('handle').and.returnValue(Promise.resolve(false)) };
+      const handler = { handle: vi.fn().mockName('handle').mockResolvedValue(false) };
       await setupOneStep(handler);
 
       await complete();
 
       expect(handler.handle).toHaveBeenCalled();
       expect(modalRef.close).not.toHaveBeenCalled();
-      expect(primary().disabled).toBeFalse();
+      expect(primary().disabled).toBe(false);
     });
 
     it('keeps the wizard open and Complete usable when onComplete throws', async () => {
       const handler = {
-        handle: jasmine.createSpy('handle').and.callFake(() => Promise.reject(new Error('rejected'))),
+        handle: vi
+          .fn()
+          .mockName('handle')
+          .mockImplementation(() => Promise.reject(new Error('rejected'))),
       };
       await setupOneStep(handler);
-      spyOn(console, 'error');
+      vi.spyOn(console, 'error').mockReturnValue(undefined);
 
       await complete();
 
       expect(handler.handle).toHaveBeenCalled();
       expect(modalRef.close).not.toHaveBeenCalled();
-      expect(primary().disabled).toBeFalse();
+      expect(primary().disabled).toBe(false);
     });
   });
 
@@ -478,7 +493,7 @@ describe('MnWizardBodyComponent', () => {
       await typeName('bad');
 
       expect(root().textContent).toContain('Name is not allowed');
-      expect(primary().disabled).toBeTrue();
+      expect(primary().disabled).toBe(true);
 
       await next();
 

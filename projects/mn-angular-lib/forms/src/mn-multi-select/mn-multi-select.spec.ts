@@ -133,7 +133,11 @@ async function bringTriggerIntoView(fixture: ComponentFixture<unknown>): Promise
  * @param input - The search input.
  * @param text - The query.
  */
-async function type(fixture: ComponentFixture<unknown>, input: HTMLInputElement, text: string): Promise<void> {
+async function type(
+  fixture: ComponentFixture<unknown>,
+  input: HTMLInputElement,
+  text: string,
+): Promise<void> {
   input.value = text;
   input.dispatchEvent(new Event('input'));
   await fixture.whenStable();
@@ -185,12 +189,13 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     await open();
 
     const el = panel();
-    expect(el).withContext('panel should be rendered when open').not.toBeNull();
+    expect(el, 'panel should be rendered when open').not.toBeNull();
     // The whole point of the fix: the panel escapes the transformed wrapper.
     expect(el!.parentElement).toBe(document.body);
-    expect(el!.closest('.transformed-ancestor'))
-      .withContext('panel must not be nested inside the transformed ancestor')
-      .toBeNull();
+    expect(
+      el!.closest('.transformed-ancestor'),
+      'panel must not be nested inside the transformed ancestor',
+    ).toBeNull();
   });
 
   it('positions the panel from the trigger rect with a fixed layout', async () => {
@@ -199,10 +204,10 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     const el = panel()!;
     // Asserted via the class list because the Tailwind stylesheet is not loaded in
     // this isolated library test harness (computed `position` would read `static`).
-    expect(el.classList.contains('fixed')).toBeTrue();
+    expect(el.classList.contains('fixed')).toBe(true);
     expect(el.style.width).toMatch(/px$/);
     // Anchored on whichever side of the trigger has room; exactly one of top/bottom is a pixel value.
-    expect(/px$/.test(el.style.top) !== /px$/.test(el.style.bottom)).toBeTrue();
+    expect(/px$/.test(el.style.top) !== /px$/.test(el.style.bottom)).toBe(true);
     expect(el.style.left).toMatch(/px$/);
   });
 
@@ -230,18 +235,18 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     panel()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
     expect(panel()).not.toBeNull();
   });
 
   it('closes the dropdown on an outside document click', async () => {
     await open();
-    expect(isOpen(fixture)).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
 
     document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
   });
 
@@ -251,7 +256,7 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
   });
 
@@ -261,7 +266,7 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     window.dispatchEvent(new Event('scroll'));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
   });
 
@@ -274,7 +279,7 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     scroller.dispatchEvent(new Event('scroll'));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
   });
 
@@ -284,17 +289,17 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     panel()!.dispatchEvent(new Event('scroll'));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
     expect(panel()).not.toBeNull();
   });
 
   it('portals a click shield alongside the panel and tears it down on close', async () => {
-    expect(shield()).withContext('no shield while closed').toBeNull();
+    expect(shield(), 'no shield while closed').toBeNull();
 
     await open();
 
     const el = shield();
-    expect(el).withContext('shield should be rendered when open').not.toBeNull();
+    expect(el, 'shield should be rendered when open').not.toBeNull();
     // Same escape as the panel: a fixed shield under a transformed ancestor would be
     // sized and placed against that ancestor instead of the viewport.
     expect(el!.parentElement).toBe(document.body);
@@ -309,7 +314,7 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     shield()!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
     expect(panel()).toBeNull();
     expect(shield()).toBeNull();
   });
@@ -319,7 +324,7 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
 
     // Stands in for a modal backdrop's own click handler: it must not fire, or dismissing
     // the dropdown would tear down the surrounding modal along with it.
-    const underneath = jasmine.createSpy('underneath');
+    const underneath = vi.fn().mockName('underneath');
     document.body.addEventListener('click', underneath);
 
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
@@ -328,7 +333,7 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     document.body.removeEventListener('click', underneath);
 
     expect(underneath).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBeTrue();
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('closes the dropdown when the trigger is hidden instead of destroyed', async () => {
@@ -338,7 +343,7 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     // Guard against a vacuous pass: a visible trigger must survive the observer's
     // first (initial-state) delivery, otherwise the assertion below proves nothing.
     await waitForIntersectionObserver();
-    expect(isOpen(fixture)).withContext('visible trigger must stay open').toBeTrue();
+    expect(isOpen(fixture), 'visible trigger must stay open').toBe(true);
 
     // Exactly what a wizard step switch does: the step wrapper is display:none'd, so the
     // multi-select is never destroyed and the body-portalled panel would otherwise stay
@@ -349,7 +354,7 @@ describe('MnMultiSelect (dropdown portal positioning)', () => {
     await waitForIntersectionObserver();
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).withContext('hidden trigger must close its panel').toBeFalse();
+    expect(isOpen(fixture), 'hidden trigger must close its panel').toBe(false);
     expect(panel()).toBeNull();
   });
 });
@@ -568,7 +573,7 @@ describe('MnMultiSelect (collapse to count summary)', () => {
       chips()[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await fixture.whenStable();
 
-      expect(isOpen(fixture)).toBeTrue();
+      expect(isOpen(fixture)).toBe(true);
       expect(fixture.componentInstance.value()).toEqual([1, 2]);
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       await fixture.whenStable();
@@ -582,7 +587,7 @@ describe('MnMultiSelect (collapse to count summary)', () => {
       await fixture.whenStable();
 
       expect(fixture.componentInstance.value()).toEqual([2]);
-      expect(isOpen(fixture)).toBeFalse();
+      expect(isOpen(fixture)).toBe(false);
     });
   });
 });
@@ -622,7 +627,7 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
    * than resizing) keeps the layout under test independent of the runner's window.
    */
   function stubViewport(narrow: boolean): void {
-    spyOn(window, 'matchMedia').and.returnValue({
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
       matches: narrow,
       media: '',
       onchange: null,
@@ -748,8 +753,8 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
 
       // The whole mn-bottom-sheet host (backdrop + container) is relocated as one unit.
       expect(sheetHost()!.parentElement).toBe(document.body);
-      expect(sheetHost()!.contains(backdrop())).toBeTrue();
-      expect(sheetHost()!.contains(panel())).toBeTrue();
+      expect(sheetHost()!.contains(backdrop())).toBe(true);
+      expect(sheetHost()!.contains(panel())).toBe(true);
     });
 
     it('drops the trigger-relative inline position that only the anchored panel needs', async () => {
@@ -770,7 +775,7 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
       window.dispatchEvent(new Event('scroll'));
       await fixture.whenStable();
 
-      expect(isOpen(fixture)).toBeTrue();
+      expect(isOpen(fixture)).toBe(true);
       expect(panel()).not.toBeNull();
     });
 
@@ -780,7 +785,7 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
       document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await fixture.whenStable();
 
-      expect(isOpen(fixture)).toBeFalse();
+      expect(isOpen(fixture)).toBe(false);
       expect(panel()).toBeNull();
       expect(backdrop()).toBeNull();
     });
@@ -816,7 +821,7 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
 
       await closeWithEscape();
       await clickTrigger(fixture);
-      expect(sheet()!.style.minHeight).withContext('cleared on close').toBe('');
+      expect(sheet()!.style.minHeight, 'cleared on close').toBe('');
     });
 
     it('keeps the anchored panel when mobileSheet is disabled', async () => {
@@ -826,7 +831,7 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
       // Anchored on whichever side of the trigger has room; exactly one of top/bottom is a pixel value.
       expect(
         /px$/.test(anchoredPanel()!.style.top) !== /px$/.test(anchoredPanel()!.style.bottom),
-      ).toBeTrue();
+      ).toBe(true);
     });
   });
 
@@ -842,7 +847,7 @@ describe('MnMultiSelect (mobile sheet and search threshold)', () => {
       // Anchored on whichever side of the trigger has room; exactly one of top/bottom is a pixel value.
       expect(
         /px$/.test(anchoredPanel()!.style.top) !== /px$/.test(anchoredPanel()!.style.bottom),
-      ).toBeTrue();
+      ).toBe(true);
     });
   });
 });
@@ -886,7 +891,8 @@ describe('MnMultiSelect (own labels)', () => {
   }
 
   /** The search box inside the open panel. */
-  const search = (): HTMLInputElement => document.getElementById('test-ms-search') as HTMLInputElement;
+  const search = (): HTMLInputElement =>
+    document.getElementById('test-ms-search') as HTMLInputElement;
 
   /** The text the closed trigger shows. */
   const triggerText = (): string => triggerOf(fixture).textContent!.trim();
@@ -1005,10 +1011,10 @@ describe('MnMultiSelect (keyboard)', () => {
   it('opens on ArrowDown with the first option active and no option in the Tab order', async () => {
     const event = await press(trigger(), 'ArrowDown');
 
-    expect(event.defaultPrevented).toBeTrue();
-    expect(isOpen(fixture)).toBeTrue();
+    expect(event.defaultPrevented).toBe(true);
+    expect(isOpen(fixture)).toBe(true);
     expect(trigger().getAttribute('aria-activedescendant')).toBe('test-ms-option-0');
-    expect(options().every((option) => option.getAttribute('tabindex') === null)).toBeTrue();
+    expect(options().every((option) => option.getAttribute('tabindex') === null)).toBe(true);
   });
 
   it('toggles the active option with Enter and Space and stays open', async () => {
@@ -1016,16 +1022,16 @@ describe('MnMultiSelect (keyboard)', () => {
     await press(trigger(), 'ArrowDown');
 
     const enter = await press(trigger(), 'Enter');
-    expect(enter.defaultPrevented).toBeTrue();
+    expect(enter.defaultPrevented).toBe(true);
     expect(fixture.componentInstance.value()).toEqual(['b']);
-    expect(isOpen(fixture)).toBeTrue();
+    expect(isOpen(fixture)).toBe(true);
 
     await press(trigger(), 'ArrowDown');
     await press(trigger(), ' ');
     expect(fixture.componentInstance.value()).toEqual(['b', 'c']);
 
     await press(trigger(), ' ');
-    expect(fixture.componentInstance.value()).withContext('Space again removes it').toEqual(['b']);
+    expect(fixture.componentInstance.value(), 'Space again removes it').toEqual(['b']);
   });
 
   it('skips options blocked by maxSelections', async () => {
@@ -1037,21 +1043,22 @@ describe('MnMultiSelect (keyboard)', () => {
     expect(fixture.componentInstance.value()).toEqual(['a']);
 
     await press(trigger(), 'ArrowDown');
-    expect(trigger().getAttribute('aria-activedescendant'))
-      .withContext('Beta and Gamma are blocked at the maximum')
-      .toBe('test-ms-option-0');
+    expect(
+      trigger().getAttribute('aria-activedescendant'),
+      'Beta and Gamma are blocked at the maximum',
+    ).toBe('test-ms-option-0');
   });
 
   it('closes on Escape and ignores keys pressed on a chip remove button', async () => {
     await press(trigger(), 'ArrowDown');
     await press(trigger(), 'Enter');
     await press(trigger(), 'Escape');
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
 
     const remove = trigger().querySelector('button') as HTMLElement;
     const event = await press(remove, 'ArrowDown');
-    expect(event.defaultPrevented).toBeFalse();
-    expect(isOpen(fixture)).toBeFalse();
+    expect(event.defaultPrevented).toBe(false);
+    expect(isOpen(fixture)).toBe(false);
   });
 });
 
@@ -1090,33 +1097,42 @@ describe('MnMultiSelect remove label', () => {
 const DISMISS_TYPES = ['click', 'keydown', 'scroll', 'resize'];
 
 /** One dismissal-type `addEventListener`/`removeEventListener` call on `document` or `window`. */
-type GlobalListenerCall = { target: 'document' | 'window'; type: string; listener: unknown };
+type GlobalListenerCall = {
+  target: 'document' | 'window';
+  type: string;
+  listener: unknown;
+};
 
 /**
  * Records every dismissal-type listener added to or removed from `document` and `window` from now
  * on, still installing and removing them for real.
  * @returns The calls seen so far, live.
  */
-function trackGlobalListeners(): { added: GlobalListenerCall[]; removed: GlobalListenerCall[] } {
+function trackGlobalListeners(): {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+} {
   const added: GlobalListenerCall[] = [];
   const removed: GlobalListenerCall[] = [];
   const targets: ['document' | 'window', EventTarget][] = [
     ['document', document],
     ['window', window],
   ];
+  // The real methods come from the prototype, never from `target`: if a spy from an earlier test
+  // were still installed there, binding `target.addEventListener` would bind that spy, and this
+  // implementation would call itself until the stack overflows.
+  const { addEventListener: add, removeEventListener: remove } = EventTarget.prototype;
   for (const [name, target] of targets) {
-    const add = target.addEventListener.bind(target);
-    const remove = target.removeEventListener.bind(target);
-    spyOn(target, 'addEventListener').and.callFake(
+    vi.spyOn(target, 'addEventListener').mockImplementation(
       (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
         if (DISMISS_TYPES.includes(type)) added.push({ target: name, type, listener });
-        add(type, listener, options as AddEventListenerOptions);
+        add.call(target, type, listener, options as AddEventListenerOptions);
       },
     );
-    spyOn(target, 'removeEventListener').and.callFake(
+    vi.spyOn(target, 'removeEventListener').mockImplementation(
       (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
         if (DISMISS_TYPES.includes(type)) removed.push({ target: name, type, listener });
-        remove(type, listener, options as EventListenerOptions);
+        remove.call(target, type, listener, options as EventListenerOptions);
       },
     );
   }
@@ -1128,9 +1144,14 @@ function trackGlobalListeners(): { added: GlobalListenerCall[]; removed: GlobalL
  * @param calls - The tracked calls.
  * @returns True when nothing is left installed.
  */
-function allRemoved(calls: { added: GlobalListenerCall[]; removed: GlobalListenerCall[] }): boolean {
+function allRemoved(calls: {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+}): boolean {
   return calls.added.every((a) =>
-    calls.removed.some((r) => r.target === a.target && r.type === a.type && r.listener === a.listener),
+    calls.removed.some(
+      (r) => r.target === a.target && r.type === a.type && r.listener === a.listener,
+    ),
   );
 }
 
@@ -1141,7 +1162,10 @@ function allRemoved(calls: { added: GlobalListenerCall[]; removed: GlobalListene
  */
 describe('MnMultiSelect (open-only global listeners)', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let calls: { added: GlobalListenerCall[]; removed: GlobalListenerCall[] };
+  let calls: {
+    added: GlobalListenerCall[];
+    removed: GlobalListenerCall[];
+  };
 
   beforeEach(async () => {
     await configure(HostComponent);
@@ -1176,7 +1200,7 @@ describe('MnMultiSelect (open-only global listeners)', () => {
     document.body.click();
     await fixture.whenStable();
 
-    expect(isOpen(fixture)).toBeFalse();
+    expect(isOpen(fixture)).toBe(false);
   });
 
   it('removes every listener on close', async () => {
@@ -1185,7 +1209,7 @@ describe('MnMultiSelect (open-only global listeners)', () => {
     await fixture.whenStable();
 
     expect(calls.added.length).toBeGreaterThan(0);
-    expect(allRemoved(calls)).toBeTrue();
+    expect(allRemoved(calls)).toBe(true);
   });
 
   it('removes every listener when destroyed while open', async () => {
@@ -1193,7 +1217,7 @@ describe('MnMultiSelect (open-only global listeners)', () => {
 
     fixture.destroy();
 
-    expect(allRemoved(calls)).toBeTrue();
+    expect(allRemoved(calls)).toBe(true);
   });
 });
 

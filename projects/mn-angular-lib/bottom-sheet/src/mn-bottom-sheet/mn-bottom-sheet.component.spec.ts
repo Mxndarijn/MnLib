@@ -30,7 +30,8 @@ import { MnBottomSheet } from './mn-bottom-sheet.component';
 })
 class HostComponent {
   /** The sheet under test, for its programmatic `startClosing()`. */
-  @ViewChild(MnBottomSheet) sheet!: MnBottomSheet;
+  @ViewChild(MnBottomSheet)
+  sheet!: MnBottomSheet;
   /** Bound to `showBackdrop`. */
   readonly showBackdrop = signal(true);
   /** Bound to `showGrabber`. */
@@ -148,16 +149,16 @@ describe('MnBottomSheet', () => {
   it('passes containerClass through to the sheet container', async () => {
     host.containerClass.set('modal-container');
     await fixture.whenStable();
-    expect(container()!.classList.contains('modal-container')).toBeTrue();
+    expect(container()!.classList.contains('modal-container')).toBe(true);
   });
 
   describe('swipe to dismiss', () => {
     beforeEach(() => {
       forceNarrow();
-      jasmine.clock().install();
+      vi.useFakeTimers();
     });
 
-    afterEach(() => jasmine.clock().uninstall());
+    afterEach(() => vi.useRealTimers());
 
     it('follows the finger only during a drag and snaps back on a short, slow drag', () => {
       const handle = grabber()!;
@@ -166,7 +167,7 @@ describe('MnBottomSheet', () => {
       expect(container()!.style.transform).toBe('');
 
       pointer(handle, 'pointerdown', 500, 0);
-      expect(container()!.classList.contains('sheet-dragging')).toBeTrue();
+      expect(container()!.classList.contains('sheet-dragging')).toBe(true);
 
       pointer(handle, 'pointermove', 560, 100); // 60px, well under the 150px threshold
       expect(container()!.style.transform).toBe('translateY(60px)');
@@ -174,8 +175,8 @@ describe('MnBottomSheet', () => {
 
       pointer(handle, 'pointerup', 560, 200);
       expect(container()!.style.transform).toBe(''); // snapped back
-      expect(container()!.classList.contains('sheet-dragging')).toBeFalse();
-      expect(isDismissing()).toBeFalse();
+      expect(container()!.classList.contains('sheet-dragging')).toBe(false);
+      expect(isDismissing()).toBe(false);
 
       pointer(handle, 'pointermove', 600, 300); // after release
       expect(container()!.style.transform).toBe('');
@@ -188,9 +189,9 @@ describe('MnBottomSheet', () => {
       pointer(handle, 'pointermove', 700, 400); // 200px > 150px threshold, 0.5 px/ms
       pointer(handle, 'pointerup', 700, 400);
 
-      expect(isDismissing()).toBeTrue();
+      expect(isDismissing()).toBe(true);
       expect(host.dismissed).toBe(0); // only after the exit has played
-      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      vi.advanceTimersByTime(EXIT_FALLBACK_MS);
       await flushMicrotasks();
       expect(host.dismissed).toBe(1);
     });
@@ -204,30 +205,32 @@ describe('MnBottomSheet', () => {
       pointer(handle, 'pointermove', 540, 20);
       pointer(handle, 'pointerup', 540, 20);
 
-      expect(isDismissing()).toBeTrue();
-      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      expect(isDismissing()).toBe(true);
+      vi.advanceTimersByTime(EXIT_FALLBACK_MS);
       await flushMicrotasks();
       expect(host.dismissed).toBe(1);
     });
 
     it('dismisses on a backdrop tap', async () => {
       backdrop()!.click();
-      expect(isDismissing()).toBeTrue();
-      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      expect(isDismissing()).toBe(true);
+      vi.advanceTimersByTime(EXIT_FALLBACK_MS);
       await flushMicrotasks();
       expect(host.dismissed).toBe(1);
     });
 
     it('ignores gestures and backdrop taps when not dismissible', async () => {
       host.dismissible.set(false);
-      await fixture.whenStable();
+      // Fake timers also mock the setTimeout the zoneless scheduler renders with, so
+      // whenStable() would never settle here: render synchronously instead.
+      fixture.detectChanges();
 
       pointer(grabber()!, 'pointerdown', 500, 0);
-      expect(container()!.classList.contains('sheet-dragging')).toBeFalse();
+      expect(container()!.classList.contains('sheet-dragging')).toBe(false);
 
       backdrop()!.click();
-      expect(isDismissing()).toBeFalse();
-      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      expect(isDismissing()).toBe(false);
+      vi.advanceTimersByTime(EXIT_FALLBACK_MS);
       await flushMicrotasks();
       expect(host.dismissed).toBe(0);
     });
@@ -235,12 +238,12 @@ describe('MnBottomSheet', () => {
     it('startClosing resolves after playing the exit', async () => {
       let resolved = false;
       void host.sheet.startClosing().then(() => (resolved = true));
-      expect(isDismissing()).toBeTrue();
+      expect(isDismissing()).toBe(true);
       await flushMicrotasks();
-      expect(resolved).toBeFalse();
-      jasmine.clock().tick(EXIT_FALLBACK_MS);
+      expect(resolved).toBe(false);
+      vi.advanceTimersByTime(EXIT_FALLBACK_MS);
       await flushMicrotasks();
-      expect(resolved).toBeTrue();
+      expect(resolved).toBe(true);
     });
   });
 
@@ -248,7 +251,7 @@ describe('MnBottomSheet', () => {
     it('relocates the host to document.body, out of any page scroll container', () => {
       const sheet = sheetEl();
       expect(sheet.parentElement).toBe(document.body);
-      expect(fixture.nativeElement.contains(sheet)).toBeFalse();
+      expect(fixture.nativeElement.contains(sheet)).toBe(false);
     });
 
     it('detaches the relocated host when the declaring view is destroyed', () => {
@@ -269,25 +272,30 @@ describe('MnBottomSheet', () => {
     }
 
     it('cancels a wheel aimed at the page behind the sheet', () => {
-      expect(wheelFrom(document.body)).toBeTrue();
+      expect(wheelFrom(document.body)).toBe(true);
     });
 
     it('lets the sheet scroll its own content', () => {
       const body = sheetEl().querySelector('.projected-body')!;
       expect(body).not.toBeNull();
-      expect(wheelFrom(body)).toBeFalse();
+      expect(wheelFrom(body)).toBe(false);
     });
 
     it('releases the page once the sheet is destroyed', () => {
       fixture.destroy();
-      expect(wheelFrom(document.body)).toBeFalse();
+      expect(wheelFrom(document.body)).toBe(false);
     });
   });
 
   describe('keyboard and focus', () => {
     /** Presses a key on an element (bubbling to the document) and reports whether it was claimed. */
     function press(target: EventTarget, key: string, shiftKey = false): boolean {
-      const event = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true });
+      const event = new KeyboardEvent('keydown', {
+        key,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
       target.dispatchEvent(event);
       return event.defaultPrevented;
     }
@@ -309,16 +317,16 @@ describe('MnBottomSheet', () => {
     });
 
     it('closes on Escape', async () => {
-      jasmine.clock().install();
+      vi.useFakeTimers();
       try {
         container()!.focus();
-        expect(press(container()!, 'Escape')).toBeTrue();
-        expect(isDismissing()).toBeTrue();
-        jasmine.clock().tick(EXIT_FALLBACK_MS);
+        expect(press(container()!, 'Escape')).toBe(true);
+        expect(isDismissing()).toBe(true);
+        vi.advanceTimersByTime(EXIT_FALLBACK_MS);
         await flushMicrotasks();
         expect(host.dismissed).toBe(1);
       } finally {
-        jasmine.clock().uninstall();
+        vi.useRealTimers();
       }
     });
 
@@ -326,14 +334,14 @@ describe('MnBottomSheet', () => {
       host.dismissible.set(false);
       await fixture.whenStable();
       container()!.focus();
-      expect(press(container()!, 'Escape')).toBeFalse();
-      expect(isDismissing()).toBeFalse();
+      expect(press(container()!, 'Escape')).toBe(false);
+      expect(isDismissing()).toBe(false);
     });
 
     it('leaves Escape to whatever has focus outside the sheet', () => {
       outside.focus();
-      expect(press(outside, 'Escape')).toBeFalse();
-      expect(isDismissing()).toBeFalse();
+      expect(press(outside, 'Escape')).toBe(false);
+      expect(isDismissing()).toBe(false);
     });
 
     it('cycles Tab and Shift+Tab within the sheet', () => {
@@ -341,10 +349,10 @@ describe('MnBottomSheet', () => {
       const last = sheetEl().querySelector<HTMLElement>('.last-btn')!;
 
       last.focus();
-      expect(press(last, 'Tab')).toBeTrue();
+      expect(press(last, 'Tab')).toBe(true);
       expect(document.activeElement).toBe(first);
 
-      expect(press(first, 'Tab', true)).toBeTrue();
+      expect(press(first, 'Tab', true)).toBe(true);
       expect(document.activeElement).toBe(last);
     });
 
@@ -384,7 +392,7 @@ describe('MnBottomSheet inside an mn modal', () => {
     sheetContainer.focus();
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     sheetContainer.dispatchEvent(event);
-    expect(event.defaultPrevented).toBeFalse();
-    expect(sheet.classList.contains('is-dismissing')).toBeFalse();
+    expect(event.defaultPrevented).toBe(false);
+    expect(sheet.classList.contains('is-dismissing')).toBe(false);
   });
 });

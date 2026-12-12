@@ -62,7 +62,9 @@ describe('MnKeyboard', () => {
 
   /** The text of each character key row, top to bottom (shift excluded). */
   const rows = (): string[] =>
-    Array.from(fixture.nativeElement.querySelectorAll('.mn-keyboard-keys > div:not(.mn-keyboard-accents)'))
+    Array.from(
+      fixture.nativeElement.querySelectorAll('.mn-keyboard-keys > div:not(.mn-keyboard-accents)'),
+    )
       .slice(0, -1)
       .map((row) =>
         Array.from((row as HTMLElement).querySelectorAll('button:not(.mn-keyboard-key-shift)'))
@@ -188,7 +190,7 @@ describe('MnKeyboard', () => {
     await fixture.whenStable();
 
     const submit = byClass('submit')!;
-    expect(submit.disabled).toBeTrue();
+    expect(submit.disabled).toBe(true);
     submit.click();
 
     expect(host.submits).toEqual([]);

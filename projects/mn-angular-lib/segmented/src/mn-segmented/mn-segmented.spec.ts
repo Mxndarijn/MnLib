@@ -110,7 +110,7 @@ describe('MnSegmented', () => {
     });
     await fixture.whenStable();
 
-    expect(segments()[1].disabled).toBeTrue();
+    expect(segments()[1].disabled).toBe(true);
     segments()[1].click();
     fixture.detectChanges();
     expect(host.emitted).toEqual([]);

@@ -138,33 +138,42 @@ describe('MnSelect (zoneless change detection)', () => {
 const DISMISS_TYPES = ['click', 'keydown', 'scroll', 'resize'];
 
 /** One dismissal-type `addEventListener`/`removeEventListener` call on `document` or `window`. */
-type GlobalListenerCall = { target: 'document' | 'window'; type: string; listener: unknown };
+type GlobalListenerCall = {
+  target: 'document' | 'window';
+  type: string;
+  listener: unknown;
+};
 
 /**
  * Records every dismissal-type listener added to or removed from `document` and `window` from now
  * on, still installing and removing them for real.
  * @returns The calls seen so far, live.
  */
-function trackGlobalListeners(): { added: GlobalListenerCall[]; removed: GlobalListenerCall[] } {
+function trackGlobalListeners(): {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+} {
   const added: GlobalListenerCall[] = [];
   const removed: GlobalListenerCall[] = [];
   const targets: ['document' | 'window', EventTarget][] = [
     ['document', document],
     ['window', window],
   ];
+  // The real methods come from the prototype, never from `target`: if a spy from an earlier test
+  // were still installed there, binding `target.addEventListener` would bind that spy, and this
+  // implementation would call itself until the stack overflows.
+  const { addEventListener: add, removeEventListener: remove } = EventTarget.prototype;
   for (const [name, target] of targets) {
-    const add = target.addEventListener.bind(target);
-    const remove = target.removeEventListener.bind(target);
-    spyOn(target, 'addEventListener').and.callFake(
+    vi.spyOn(target, 'addEventListener').mockImplementation(
       (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
         if (DISMISS_TYPES.includes(type)) added.push({ target: name, type, listener });
-        add(type, listener, options as AddEventListenerOptions);
+        add.call(target, type, listener, options as AddEventListenerOptions);
       },
     );
-    spyOn(target, 'removeEventListener').and.callFake(
+    vi.spyOn(target, 'removeEventListener').mockImplementation(
       (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
         if (DISMISS_TYPES.includes(type)) removed.push({ target: name, type, listener });
-        remove(type, listener, options as EventListenerOptions);
+        remove.call(target, type, listener, options as EventListenerOptions);
       },
     );
   }
@@ -176,9 +185,14 @@ function trackGlobalListeners(): { added: GlobalListenerCall[]; removed: GlobalL
  * @param calls - The tracked calls.
  * @returns True when nothing is left installed.
  */
-function allRemoved(calls: { added: GlobalListenerCall[]; removed: GlobalListenerCall[] }): boolean {
+function allRemoved(calls: {
+  added: GlobalListenerCall[];
+  removed: GlobalListenerCall[];
+}): boolean {
   return calls.added.every((a) =>
-    calls.removed.some((r) => r.target === a.target && r.type === a.type && r.listener === a.listener),
+    calls.removed.some(
+      (r) => r.target === a.target && r.type === a.type && r.listener === a.listener,
+    ),
   );
 }
 
@@ -191,7 +205,10 @@ function allRemoved(calls: { added: GlobalListenerCall[]; removed: GlobalListene
  */
 describe('MnSelect (open-only global listeners, zoneless)', () => {
   let fixture: ComponentFixture<HostComponent>;
-  let calls: { added: GlobalListenerCall[]; removed: GlobalListenerCall[] };
+  let calls: {
+    added: GlobalListenerCall[];
+    removed: GlobalListenerCall[];
+  };
 
   beforeEach(async () => {
     resolved = {};
@@ -227,7 +244,10 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
 
   /** Whether the list is open, as the trigger announces it. */
   function isOpen(): boolean {
-    return fixture.nativeElement.querySelector('#zoneless-select').getAttribute('aria-expanded') === 'true';
+    return (
+      fixture.nativeElement.querySelector('#zoneless-select').getAttribute('aria-expanded') ===
+      'true'
+    );
   }
 
   /** The portalled option list, wherever it lives. */
@@ -250,12 +270,12 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
 
   it('stays open after the opening click reaches the document, then closes on an outside click', async () => {
     await openByClick();
-    expect(listbox()).withContext('the opening click must not close it again').not.toBeNull();
+    expect(listbox(), 'the opening click must not close it again').not.toBeNull();
 
     document.body.click();
     await fixture.whenStable();
 
-    expect(isOpen()).toBeFalse();
+    expect(isOpen()).toBe(false);
     expect(listbox()).toBeNull();
   });
 
@@ -265,7 +285,7 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await fixture.whenStable();
 
-    expect(isOpen()).toBeFalse();
+    expect(isOpen()).toBe(false);
     expect(listbox()).toBeNull();
   });
 
@@ -275,7 +295,7 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
     await fixture.whenStable();
 
     expect(calls.added.map((c) => c.type)).toContain('resize');
-    expect(allRemoved(calls)).toBeTrue();
+    expect(allRemoved(calls)).toBe(true);
   });
 
   it('removes every listener when destroyed while open', async () => {
@@ -283,6 +303,6 @@ describe('MnSelect (open-only global listeners, zoneless)', () => {
 
     fixture.destroy();
 
-    expect(allRemoved(calls)).toBeTrue();
+    expect(allRemoved(calls)).toBe(true);
   });
 });

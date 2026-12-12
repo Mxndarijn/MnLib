@@ -22,10 +22,35 @@
           "defaultConfiguration": "production"
         },
         "test": {
-          "builder": "@angular/build:karma",
+          "builder": "@angular/build:unit-test",
           "options": {
             "tsConfig": "projects/mn-angular-lib/tsconfig.spec.json",
-            "karmaConfig": "projects/mn-angular-lib/karma.conf.js"
+            "runner": "vitest",
+            "browsers": [
+              "chromiumHeadless"
+            ],
+            "browserViewport": "800x600",
+            "include": [
+              "**/*.spec.ts"
+            ],
+            "coverageExclude": [
+              "**/*.spec.ts",
+              "**/testing/**"
+            ],
+            "coverageReporters": [
+              "text-summary",
+              "html"
+            ],
+            "coverageThresholds": {
+              "statements": 82,
+              "branches": 75,
+              "functions": 80,
+              "lines": 84
+            },
+            "providersFile": "projects/mn-angular-lib/src/test-providers.ts",
+            "setupFiles": [
+              "projects/mn-angular-lib/src/test-setup.ts"
+            ]
           }
         },
         "lint": {
@@ -108,25 +133,6 @@
           "builder": "@angular/build:extract-i18n",
           "options": {
             "buildTarget": "demo-app:build"
-          }
-        },
-        "test": {
-          "builder": "@angular/build:karma",
-          "options": {
-            "polyfills": [
-              "zone.js",
-              "zone.js/testing"
-            ],
-            "tsConfig": "projects/demo-app/tsconfig.spec.json",
-            "assets": [
-              "projects/demo-app/src/favicon.ico",
-              "projects/demo-app/src/assets"
-            ],
-            "styles": [
-              "projects/demo-app/src/styles.css",
-              "node_modules/quill/dist/quill.snow.css"
-            ],
-            "scripts": []
           }
         },
         "lint": {
