@@ -24,6 +24,9 @@ type Row = {
       <ng-template #left>
         <span class="whitespace-nowrap text-lg font-semibold">Announcements list heading</span>
       </ng-template>
+      <ng-template #right>
+        <button type="button">Download</button>
+      </ng-template>
       @if (dataSource(); as source) {
         <mn-table [dataSource]="source"></mn-table>
       }
@@ -35,6 +38,9 @@ class HostComponent {
   readonly dataSource = signal<TableDataSource<Row> | null>(null);
   @ViewChild('left', { static: true })
   left!: TemplateRef<unknown>;
+  /** Right toolbar slot: a Download button, as on a history table with an export. */
+  @ViewChild('right', { static: true })
+  right!: TemplateRef<unknown>;
 }
 
 describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
@@ -48,7 +54,10 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
     fixture = TestBed.createComponent(HostComponent);
   });
 
-  async function render(width = 600): Promise<{
+  /**
+   * Renders the table at the given width, optionally with a right toolbar template.
+   */
+  async function render(width = 600, withRight = false): Promise<{
     host: HTMLElement;
     toolbar: HTMLElement;
   }> {
@@ -86,6 +95,7 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
       filtersLabel: 'Filters',
       isInSearch: (row, term) => row.name.toLowerCase().includes(term),
       toolbarLeftTemplate: hostCmp.left,
+      toolbarRightTemplate: withRight ? hostCmp.right : undefined,
     });
     await fixture.whenStable();
     window.dispatchEvent(new Event('resize'));
@@ -113,5 +123,20 @@ describe('MnTable toolbar wrap (~600px, spYV0YV5)', () => {
       host.scrollWidth,
       `host overflowed: scroll=${host.scrollWidth} client=${host.clientWidth}`,
     ).toBeLessThanOrEqual(host.clientWidth + 1);
+  });
+
+  it('keeps the search row content-sized from 720px so the right toolbar stays beside it', async () => {
+    const { toolbar } = await render(1200, true);
+
+    const search = toolbar.querySelector('input[type="search"]') as HTMLElement;
+    const searchRow = search.closest('mn-lib-input-field')!.parentElement as HTMLElement;
+    const download = Array.from(toolbar.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Download');
+    expect(download, 'right toolbar should render').toBeTruthy();
+
+    // Fail-before: the row kept `w-full` inside a wrapping group, so at desktop widths it
+    // filled the line and the Download button wrapped below the search field.
+    const classes = searchRow.className.split(/\s+/);
+    expect(classes).toContain('w-full');
+    expect(classes).toContain('@min-[720px]:w-auto');
   });
 });

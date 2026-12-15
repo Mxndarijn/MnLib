@@ -81,9 +81,11 @@
     <div
       class="flex min-w-0 w-full flex-col flex-wrap gap-2 @min-[420px]:ml-auto @min-[420px]:flex-1 @min-[420px]:flex-row @min-[420px]:items-center @min-[720px]:w-auto @min-[720px]:flex-none">
     <!-- Search and the filter button share one row: two full-width bars stacked above the
-         first row pushed the content a whole screen down on a phone. -->
+         first row pushed the content a whole screen down on a phone. From 720px the row is
+         content-sized: this group wraps, so a full-width row pushed the right toolbar
+         (e.g. a Download button) onto a line of its own. -->
     @if (showsSearch || showsFilterButton) {
-      <div class="flex min-w-0 w-full items-center gap-2 @min-[420px]:flex-1 @min-[720px]:flex-none">
+      <div class="flex min-w-0 w-full items-center gap-2 @min-[420px]:flex-1 @min-[720px]:w-auto @min-[720px]:flex-none">
         @if (showsSearch) {
           <!-- Enter must not submit a surrounding form: the search box belongs to the
                table's chrome, not to whatever form the table happens to sit in. -->
