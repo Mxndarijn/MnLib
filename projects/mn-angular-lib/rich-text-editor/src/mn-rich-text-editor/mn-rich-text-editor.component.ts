@@ -93,6 +93,13 @@ const EMPTY_DOCUMENT = '<p><br></p>';
  * detection themselves. No `setTimeout`, no manual `detectChanges`.
  *
  * The produced HTML is **not** trusted: sanitise it before rendering it anywhere.
+ * Angular's `[innerHTML]` binding sanitises by default, so render it that way and
+ * never wrap it in `bypassSecurityTrustHtml`; on the server, run it through an
+ * HTML sanitiser (an allow-list such as DOMPurify or OWASP's) before storing or
+ * serving it. The editor reads Quill's own DOM (`quill.root.innerHTML`) and never
+ * calls `getSemanticHTML()`, whose HTML export in Quill 2.0.3 is open to XSS
+ * (GHSA-v3m3-f69x-jf25, no patched release yet). Don't call it on this editor's
+ * Quill instance either, and treat its output as hostile if you do.
  *
  * @example
  * ```html
@@ -139,7 +146,7 @@ export class MnRichTextEditor implements OnDestroy {
   public readonly editorClass = input<string>(
     '[&_.ql-editor]:max-h-104 [&_.ql-editor]:min-h-72 [&_.ql-editor]:overflow-y-auto',
   );
-  /** Emits the editor's HTML on every user edit. */
+  /** Emits the editor's HTML on every user edit. Untrusted: sanitise it before rendering. */
   public readonly contentChange = output<string>();
   /**
    * Chrome around Quill's snow theme: the field's radius, border and surface.
