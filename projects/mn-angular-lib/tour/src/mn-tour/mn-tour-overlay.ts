@@ -15,8 +15,11 @@ export type MnTourCardVariant = 'beside' | 'centred' | 'corner' | 'sheet';
 /** Which dim is on screen: none, the whole page, or everything around the highlight. */
 export type MnTourDim = 'none' | 'full' | 'hole';
 
-/** A button or link on the card the user pressed. The service decides what it means. */
-export type MnTourCardAction = 'skip' | 'secondary' | 'primary' | 'link';
+/**
+ * A button or link on the card the user pressed, or `outside` for a click on the dim around it.
+ * The service decides what it means.
+ */
+export type MnTourCardAction = 'skip' | 'secondary' | 'primary' | 'link' | 'outside';
 
 /** What the card shows. Every string is the caller's, already translated. */
 export type MnTourCardView = {
@@ -117,8 +120,39 @@ export class MnTourOverlay {
     return this.variant() === 'beside' && pos ? `translate(${pos.x}px, ${pos.y}px)` : null;
   });
 
+  /**
+   * Set when a press starts on the blocker, so a text selection dragged out of the card (whose
+   * click lands on the blocker) does not close the tour.
+   */
+  private pressedOnBlocker = false;
+
+  protected onPointerDown(event: PointerEvent): void {
+    this.pressedOnBlocker = (event.target as Element | null)?.classList.contains('mn-tour-blocker') ?? false;
+  }
+
   /** The card element. */
   private readonly cardRef = viewChild<ElementRef<HTMLElement>>('card');
+
+  /**
+   * A click on the dim reports `outside`. A click on the highlighted target does not: it sits
+   * under the blocker too, but to the user it is part of the step, not "outside the tour".
+   */
+  protected onBlockerClick(event: MouseEvent): void {
+    const pressed = this.pressedOnBlocker;
+    this.pressedOnBlocker = false;
+    if (!pressed) return;
+    const box = this.dim() === 'hole' && this.holeVisible() ? this.hole() : null;
+    if (
+      box &&
+      event.clientX >= box.left &&
+      event.clientX <= box.left + box.width &&
+      event.clientY >= box.top &&
+      event.clientY <= box.top + box.height
+    ) {
+      return;
+    }
+    this.action.emit('outside');
+  }
 
   /** The card's rendered size (padding and border included), or null while it is not rendered. */
   cardSize(): MnTourSize | null {

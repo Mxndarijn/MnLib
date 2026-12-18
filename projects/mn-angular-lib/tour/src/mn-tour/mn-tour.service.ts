@@ -117,6 +117,9 @@ type OfferSession = {
  * back. Focus moves into the card and returns where it was when the tour ends. The corner offer
  * is the exception: it does not take focus, because it appears unasked on a page the user is
  * working on; it is still reachable with Tab, and Escape works once focus is inside it.
+ *
+ * Pointer: a click on the dim does what Escape does. A click on the highlighted target does
+ * nothing, and the corner offer has no dim, so clicks there reach the page.
  */
 @Injectable({ providedIn: 'root' })
 export class MnTourService implements OnDestroy {
@@ -442,12 +445,14 @@ export class MnTourService implements OnDestroy {
     if (!s) return;
     if (s.kind === 'offer') {
       if (action === 'primary') this.answerOffer(s, { status: 'accepted' });
-      else if (action === 'secondary') this.answerOffer(s, { status: 'dismissed' });
+      else if (action === 'secondary' || action === 'outside') {
+        this.answerOffer(s, { status: 'dismissed' });
+      }
       return;
     }
     const i = s.index();
     if (i < 0) return;
-    if (action === 'skip') {
+    if (action === 'skip' || action === 'outside') {
       void this.endTour(s, { status: 'skipped', step: i });
       return;
     }

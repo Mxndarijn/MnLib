@@ -67,6 +67,11 @@ describe('MnTourService', () => {
   const press = (key: string, on: EventTarget = document.body): void => {
     on.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   };
+  /** A full press-and-release on `el` at viewport point (x, y). */
+  const clickAt = (el: HTMLElement, x: number, y: number): void => {
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y }));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+  };
 
   const steps = (): MnTourStep[] => [
     { target: 'a', kicker: 'Rondleiding', title: 'Stap A', body: 'Uitleg A' },
@@ -275,6 +280,22 @@ describe('MnTourService', () => {
       const ref = service.start(opts());
       await until(() => title() === 'Stap A');
       press('Escape');
+      expect(await ref.result).toEqual({ status: 'skipped', step: 0 });
+    });
+
+    it('skips on a click on the dim, but not on the highlight or a drag that started in the card', async () => {
+      const ref = service.start(opts());
+      await until(() => title() === 'Stap A');
+      const blocker = document.body.querySelector<HTMLElement>('.mn-tour-blocker')!;
+
+      // Inside the highlight around target a (100,100 120x40 plus padding).
+      clickAt(blocker, 150, 120);
+      // A text selection dragged out of the card: the press started elsewhere.
+      blocker.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 700, clientY: 700 }));
+      await flush();
+      expect(ref.step()).toBe(0);
+
+      clickAt(blocker, 700, 700);
       expect(await ref.result).toEqual({ status: 'skipped', step: 0 });
     });
 
@@ -575,6 +596,12 @@ describe('MnTourService', () => {
       expect(document.body.querySelector('.mn-tour-dim')!.classList).toContain('is-visible');
       expect(card()!.contains(document.activeElement)).toBe(true);
       press('Escape');
+      expect(await ref.result).toEqual({ status: 'dismissed' });
+    });
+
+    it('declines a centred offer on a click on the dim', async () => {
+      const ref = service.offer({ ...offer, placement: 'centred' });
+      clickAt(document.body.querySelector<HTMLElement>('.mn-tour-blocker')!, 5, 5);
       expect(await ref.result).toEqual({ status: 'dismissed' });
     });
 

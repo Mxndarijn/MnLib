@@ -1,11 +1,12 @@
 <div
   [class.mn-tour-passive]="dim() === 'none'"
   [class.mn-tour-reduced]="reducedMotion()"
+  (pointerdown)="onPointerDown($event)"
   class="mn-tour-root"
 >
   @if (dim() !== 'none') {
     <!-- Catches clicks on the page while the tour runs; the dim itself is purely visual. -->
-    <div aria-hidden="true" class="mn-tour-blocker"></div>
+    <div (click)="onBlockerClick($event)" aria-hidden="true" class="mn-tour-blocker"></div>
   }
   <div [class.is-visible]="dim() === 'full'" aria-hidden="true" class="mn-tour-dim"></div>
   <div
