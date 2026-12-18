@@ -239,8 +239,8 @@ describe('MnWizardBodyComponent', () => {
     /** Gates leaving the first step, to exercise a refused Forward. */
     let allowExit = true;
 
-    // Wizards in other spec files unwind with the real history.go; let their
-    // late popstates land before this block's wizard starts listening.
+    // Real history traversals still running (a spec that leaves history.go
+    // unstubbed) land their late popstates before this block's wizard listens.
     beforeEach(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
