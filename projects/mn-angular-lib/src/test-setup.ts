@@ -1,5 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, vi } from 'vitest';
+// Loaded here, before any test or hook has a timeout running. The test build serves npm packages
+// unlinked, so the first import of `@lucide/angular` JIT-compiles all ~2200 of its icon components:
+// 9 to 25 s, once per run. Whatever imports it first pays that. A static import pays it while the
+// spec file loads, which has no timeout, but `MnModalService.preload()` reaches it through the lazy
+// `modal-ui` import inside a hook or test, and there it ran into the 30 s hook timeout.
+import '@lucide/angular';
 
 /**
  * Runs before every spec file (angular.json `test.options.setupFiles`).
