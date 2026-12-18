@@ -281,17 +281,11 @@ export async function renderForm<TModel, TResult>(
  * `history.back` are stubbed: a destroyed wizard unwinds its entries with `go`, the Back button
  * pops one with `back`, and a real traversal's popstate can arrive after its spec ended and land
  * on the next spec's wizard, which reads it as browser Back past its first entry and dismisses.
- * Popstate itself is swallowed too: spec files run in iframes that share one session history,
- * so another file's real `history.back()` can fire one here mid-spec (seen in CI as a stray
- * dismiss on "Back only steps back"). No spec using this harness expects a popstate.
  * @param config The built wizard config.
  */
 export async function renderWizard(config: Readonly<WizardModalConfig>): Promise<WizardHarness> {
   vi.spyOn(history, 'go').mockReturnValue(undefined);
   vi.spyOn(history, 'back').mockReturnValue(undefined);
-  const swallow = (event: Event): void => event.stopImmediatePropagation();
-  window.addEventListener('popstate', swallow, true);
-  onTestFinished(() => window.removeEventListener('popstate', swallow, true));
   TestBed.configureTestingModule({ imports: [MnWizardBodyComponent, HttpClientTestingModule] });
   const fixture = TestBed.createComponent(MnWizardBodyComponent);
   const modalRef = createModalRef<WizardResult>();
