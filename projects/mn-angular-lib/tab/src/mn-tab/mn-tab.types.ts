@@ -63,4 +63,12 @@ export type MnTabDataSource = {
    * the restored one.
    */
   urlParam?: string | false;
+  /**
+   * Hide the bar while it would show fewer than two tabs. Defaults to `true`: a
+   * set narrowed by permissions to one tab offers no choice, so the bar is noise.
+   * Only the bar is hidden: the lone tab is selected exactly as it would be on a
+   * visible bar, so a page that renders the default tab's content keeps doing so.
+   * Pass `false` to keep a lone tab visible.
+   */
+  hideSingleTab?: boolean;
 }

@@ -13,6 +13,7 @@ import {
 import { RouterTestingHarness } from '@angular/router/testing';
 import { BehaviorSubject } from 'rxjs';
 import { MnTabComponent } from 'mn-angular-lib';
+import { MnCollectionState } from 'mn-angular-lib/collection';
 import { MnTabDataSource, MnTabItem } from './mn-tab.types';
 
 /**
@@ -129,6 +130,45 @@ describe('MnTabComponent', () => {
     fixture = await render(dataSource(['One', 'Two', 'Three'], 2));
 
     expect(selected(fixture)).toBe('Three');
+  });
+
+  describe('a single tab', () => {
+    const tabBar = () => fixture.nativeElement.querySelector('mn-tab') as HTMLElement;
+
+    it('hides the bar but still selects the lone tab', async () => {
+      fixture = await render(dataSource(['Only']));
+
+      expect(tabBar().style.display).toBe('none');
+      expect(selected(fixture)).toBe('Only');
+    });
+
+    it('shows the bar once a second tab arrives, and hides it when one is left again', async () => {
+      fixture = await render(dataSource(['One']));
+      expect(tabBar().style.display).toBe('none');
+
+      fixture.componentInstance.ds.set(dataSource(['One', 'Two']));
+      await fixture.whenStable();
+      expect(tabBar().style.display).toBe('');
+
+      fixture.componentInstance.ds.set(dataSource(['One']));
+      await fixture.whenStable();
+      expect(tabBar().style.display).toBe('none');
+    });
+
+    it('keeps a lone tab visible when hideSingleTab is false', async () => {
+      fixture = await render({ ...dataSource(['Only']), hideSingleTab: false });
+
+      expect(tabBar().style.display).toBe('');
+    });
+
+    it('decides on the skeleton count while loading, so a one-tab set never flashes a bar', async () => {
+      fixture = await render({ ...dataSource(['Only']), state: MnCollectionState.LOADING });
+      expect(tabBar().style.display).toBe('none');
+
+      fixture.componentInstance.ds.set({ ...dataSource([]), state: MnCollectionState.LOADING });
+      await fixture.whenStable();
+      expect(tabBar().style.display).toBe('');
+    });
   });
 
   it('falls back to the first tab when the default index is out of range', async () => {

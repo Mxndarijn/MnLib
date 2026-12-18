@@ -68,6 +68,10 @@ function tabUrlKey(label: string): string {
   standalone: true,
   imports: [MnTranslatePipe, CommonModule, MnBadge, MnSkeleton, LucideDynamicIcon],
   templateUrl: './mn-tab.component.html',
+  // Hide the host rather than drop the template: an empty host would still take a gap slot
+  // in the page's flex column, and the view children (resize observer, indicator) must stay
+  // in place for when a second tab arrives.
+  host: { '[style.display]': "isHidden ? 'none' : null" },
 })
 export class MnTabComponent implements DoCheck, AfterViewInit, OnDestroy {
   /**
@@ -200,6 +204,17 @@ export class MnTabComponent implements DoCheck, AfterViewInit, OnDestroy {
    */
   get isLoadingState(): boolean {
     return this.dataSource.state === MnCollectionState.LOADING;
+  }
+
+  /**
+   * Whether the bar is hidden because it would show fewer than two tabs
+   * ({@link MnTabDataSource.hideSingleTab}). While loading, the skeleton count decides, so a
+   * set known to hold one tab never flashes a placeholder bar.
+   */
+  get isHidden(): boolean {
+    if (!this.dataSource || this.dataSource.hideSingleTab === false) return false;
+    const count = this.isLoadingState ? this.skeletonTabs.length : this.dataSource.items.length;
+    return count < 2;
   }
 
   /**
