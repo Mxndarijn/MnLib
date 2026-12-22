@@ -72,6 +72,9 @@
     "@angular-devkit/build-angular": {
       "http-proxy-middleware": "^4.2.2",
       "terser": "^5.51.3"
+    },
+    "less": {
+      "probe-image-size": "^7.5.0"
     }
   }
 }
