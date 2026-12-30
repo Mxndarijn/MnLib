@@ -36,11 +36,11 @@
     "@angular/platform-browser": "^22.3.4",
     "@angular/platform-browser-dynamic": "^22.3.4",
     "@angular/router": "^22.3.4",
-    "@lucide/angular": "^1.94.0",
+    "@lucide/angular": "^1.96.0",
     "json5": "^2.2.3",
     "rxjs": "~7.8.0",
     "tailwind-merge": "^3.7.3",
-    "tailwind-variants": "^4.1.0",
+    "tailwind-variants": "^4.2.1",
     "tslib": "^2.9.1"
   },
   "devDependencies": {
@@ -57,7 +57,7 @@
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "istanbul-lib-instrument": "^6.0.3",
-    "lucide": "^1.94.0",
+    "lucide": "^1.96.0",
     "ng-packagr": "^22.3.0",
     "playwright": "^1.66.1",
     "postcss": "^8.5.35",
