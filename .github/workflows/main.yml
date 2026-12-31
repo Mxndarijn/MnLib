@@ -37,6 +37,9 @@ jobs:
     permissions:
       contents: read   # GITHUB_TOKEN pusht niet; dat doet de release-bot App
       id-token: write  # npm OIDC trusted publishing
+    outputs:
+      # Leeg als de run vóór de publish stopte; bump-consumers draait dan niet
+      version: ${{ steps.published.outputs.version }}
 
     steps:
       # Checkout met de standaard GITHUB_TOKEN, zonder credentials in .git/config:
@@ -145,3 +148,160 @@ jobs:
       - name: Publish dist/mn-angular-lib to npm
         working-directory: dist/mn-angular-lib
         run: npm publish --access public
+
+      - name: Expose the published version
+        id: published
+        run: echo "version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
+
+  # Opent na elke release in elke consumer-repo een PR die mn-angular-lib naar de nieuwe
+  # versie zet. PR's van een App-token starten de CI van die repo (GITHUB_TOKEN-PR's niet).
+  # Is de CI van die PR groen en raakt hij alleen package.json/lockfiles, dan merget deze job hem.
+  # Een nieuwe major wordt nooit automatisch gebumpt; die repo slaat de stap over.
+  bump-consumers:
+    needs: test-build-release
+    if: needs.test-build-release.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # workspace: naam van de npm-workspace als de lockfile in de root staat, anders leeg
+          - { owner: Mxndarijn,    repo: Schietvereniging-FullStack, dir: '.',        workspace: frontend }
+          - { owner: Mxndarijn,    repo: Hephasoft,                  dir: '.',        workspace: '' }
+          - { owner: Mxndarijn,    repo: MnWebManager,               dir: frontend,   workspace: '' }
+          - { owner: NielsLazaroms, repo: SlopeWorks,                dir: '.',        workspace: '' }
+          - { owner: NielsLazaroms, repo: PBBHovenieren,             dir: '.',        workspace: '' }
+    env:
+      VERSION: ${{ needs.test-build-release.outputs.version }}
+      TARGET: ${{ matrix.owner }}/${{ matrix.repo }}
+
+    steps:
+      # Een repo zonder App-installatie mag de rest niet tegenhouden: de job faalt dan
+      # alleen voor die repo (fail-fast staat uit)
+      - name: Mint release-bot token for the consumer repo
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.owner }}
+          repositories: ${{ matrix.repo }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout consumer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.TARGET }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      # De registry heeft een nieuwe versie niet altijd meteen
+      - name: Wait until the version is on npm
+        run: |
+          for i in $(seq 1 30); do
+            npm view "mn-angular-lib@${VERSION}" version >/dev/null 2>&1 && exit 0
+            sleep 10
+          done
+          echo "::error::mn-angular-lib@${VERSION} did not appear on npm within 5 minutes"
+          exit 1
+
+      # --ignore-scripts: er draait geen code van de consumer terwijl het token bestaat
+      - name: Bump mn-angular-lib
+        id: bump
+        working-directory: ${{ matrix.dir }}
+        env:
+          WORKSPACE: ${{ matrix.workspace }}
+        run: |
+          PKG="package.json"
+          [ -n "$WORKSPACE" ] && PKG="$WORKSPACE/package.json"
+          CURRENT=$(node -p "(p => (p.dependencies||{})['mn-angular-lib'] || (p.devDependencies||{})['mn-angular-lib'] || '')(require('./$PKG'))")
+          if [ -z "$CURRENT" ]; then
+            echo "::notice::$TARGET does not depend on mn-angular-lib (any more); skipping"
+            exit 0
+          fi
+          CURRENT_MAJOR=$(echo "$CURRENT" | sed -E 's/^[^0-9]*([0-9]+).*/\1/')
+          NEW_MAJOR="${VERSION%%.*}"
+          if [ "$CURRENT_MAJOR" != "$NEW_MAJOR" ]; then
+            echo "::notice::$TARGET is on mn-angular-lib $CURRENT (major $CURRENT_MAJOR); a move to $VERSION is a major upgrade and is done by hand"
+            exit 0
+          fi
+          if [ -n "$WORKSPACE" ]; then
+            npm install "mn-angular-lib@^${VERSION}" -w "$WORKSPACE" --ignore-scripts --no-audit --no-fund
+          else
+            npm install "mn-angular-lib@^${VERSION}" --ignore-scripts --no-audit --no-fund
+          fi
+          if git diff --quiet; then
+            echo "::notice::$TARGET already resolves mn-angular-lib $VERSION"
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Push branch and open the PR
+        id: pr
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_ID: ${{ vars.RELEASE_BOT_USER_ID }}
+        run: |
+          BRANCH="deps/mn-angular-lib-${VERSION}"
+          if git ls-remote --exit-code --heads "https://x-access-token:${GH_TOKEN}@github.com/${TARGET}.git" "$BRANCH" >/dev/null; then
+            echo "::notice::$BRANCH already exists in $TARGET; not opening a second PR"
+            exit 0
+          fi
+          BASE=$(gh api "repos/${TARGET}" --jq .default_branch)
+          git config user.name "release-bot-mxndarijn[bot]"
+          git config user.email "${BOT_ID}+release-bot-mxndarijn[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -am "chore(deps): bump mn-angular-lib to ${VERSION}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${TARGET}.git" "HEAD:refs/heads/${BRANCH}"
+          URL=$(gh pr create -R "$TARGET" --base "$BASE" --head "$BRANCH" \
+            --title "chore(deps): bump mn-angular-lib to ${VERSION}" \
+            --body "mn-angular-lib ${VERSION} was just released from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}. This PR only changes the mn-angular-lib version and the lockfile.")
+          echo "Opened $URL"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      # Kleine, groene PR's mergen zonder mens. De consumer-repo's hebben geen verplichte
+      # checks, dus GitHub's auto-merge zou meteen mergen; daarom wacht deze stap zelf op
+      # de CI van de PR en merget alleen als die er is en alles groen is.
+      - name: Merge when CI is green
+        id: merge
+        if: steps.pr.outputs.url != ''
+        timeout-minutes: 40
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          URL: ${{ steps.pr.outputs.url }}
+        run: |
+          # Alleen package.json en lockfiles: anders is het geen kleine bump meer
+          OTHER=$(gh pr diff "$URL" --name-only | grep -vE '(^|/)(package\.json|package-lock\.json)$' || true)
+          if [ -n "$OTHER" ]; then
+            echo "::warning::$URL touches more than package.json/lockfiles; leaving it for a human"
+            exit 0
+          fi
+          # Checks verschijnen pas na een paar seconden; zonder enige check na 3 minuten
+          # is er niets om op te vertrouwen
+          for i in $(seq 1 18); do
+            COUNT=$(gh pr checks "$URL" --json name --jq 'length' 2>/dev/null) || COUNT=0
+            case "$COUNT" in ''|*[!0-9]*) COUNT=0 ;; esac
+            [ "$COUNT" -gt 0 ] && break
+            sleep 10
+          done
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::warning::$TARGET ran no checks on $URL; leaving it for a human"
+            exit 0
+          fi
+          if ! gh pr checks "$URL" --watch --fail-fast --interval 30 >/dev/null; then
+            echo "::warning::CI is not green on $URL; leaving it for a human"
+            exit 0
+          fi
+          gh pr merge "$URL" --squash --delete-branch \
+            || echo "::warning::Could not merge $URL (a branch rule may require a review); leaving it for a human"

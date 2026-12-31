@@ -97,3 +97,5 @@ spec fails with the fix reverted.
 ## CI/CD pipeline (`.github/workflows/main.yml`)
 
 Triggers on push to `main`. Runs lint → tests → version patch bump → build → npm publish. A lint or test failure blocks the release.
+
+After the publish, the `bump-consumers` job opens a `chore(deps): bump mn-angular-lib to X` PR in every consumer repo listed in its matrix, using the `release-bot-mxndarijn` App (so the consumer's CI runs). It merges that PR itself when the PR only touches `package.json`/lockfiles and every check on it is green; otherwise the PR stays open for a human. A new **major** is never bumped automatically. A repo that starts or stops using the library is added to or removed from that matrix; the App must be installed on it.
